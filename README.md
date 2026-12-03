@@ -74,4 +74,5 @@ bun run test           # Rust のユニットテスト + 型チェック
 | [LINKS.md](docs/LINKS.md) | 親子の紐づけ：動画にサムネイル案を付ける、ライブラリごとに有効・無効 |
 | [OPEN_EXTERNAL.md](docs/OPEN_EXTERNAL.md) | 外部アプリで開く：見るときは原本を読み取り専用で、編集するときはコピーを書き出して渡す |
 | [EXPORT.md](docs/EXPORT.md) | ライブラリ全体の書き出し（すべてのファイルをフォルダ構成どおりに） |
+| [WATCH.md](docs/WATCH.md) | 受け取りフォルダ：決めたフォルダを見張って取り込む（計画） |
 | [ROADMAP.md](docs/ROADMAP.md) | 今後の予定 |
