@@ -63,7 +63,7 @@ Stockroom は、集めた画像と動画を「見て探して使う」ための�
 | 層 | 場所 | 中身 |
 |---|---|---|
 | 共通基盤（core） | `src/lib/*`, `src/store.ts`, `src/components/*` | ライブラリ・DB・取り込み・フォルダ・タグ・スマートフォルダ・検索・一覧の骨組み（Grid / Sidebar / Toolbar / Inspector / Viewer）・Updater |
-| | `src-tauri/src/{db,import,library,search,webimport,share,loopback,changes,proxy,transfer,export,open_external,commands}.rs` | スキーマ・クエリ、取り込み、受付サーバー、フォルダの共有、変更の記録と取り消し、ライブラリ間のコピー・移動、書き出し、外部アプリで開く（`docs/OPEN_EXTERNAL.md`）、共通コマンド |
+| | `src-tauri/src/{db,import,library,search,webimport,watch,share,loopback,changes,proxy,transfer,export,open_external,commands}.rs` | スキーマ・クエリ、取り込み、受付サーバー、受け取りフォルダ（docs/WATCH.md）、フォルダの共有、変更の記録と取り消し、ライブラリ間のコピー・移動、書き出し、外部アプリで開く（`docs/OPEN_EXTERNAL.md`）、共通コマンド |
 | | `src-tauri/src/mcp/` | Claude からの整理（MCP サーバー、`--mcp` の中継）。`docs/MCP.md` |
 | 動画 | `src/features/videos/` | ビューア（`VideoView.tsx`：`<video>` で再生） |
 | | `src-tauri/src/videos/` | 対応する拡張子、ヘッダからの長さ・縦横（`probe`）、OS からのコマと種類のカード（`frame.rs`）。取り込みは `import.rs` の `process_video` |

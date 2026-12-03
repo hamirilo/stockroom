@@ -9,6 +9,9 @@
   - 対応形式：JPEG / PNG / GIF / WebP / BMP / TIFF / SVG / HEIC・HEIF / AVIF、動画（MP4・M4V・MOV・WebM。docs/VIDEO.md）。PDF・オフィス文書・テキスト・URL は扱わない（docs/FILE_APP.md）
     - HEIC・AVIF は OS のデコーダで読む（macOS は標準対応。Windows は Microsoft Store の「HEIF 画像拡張機能」「AV1 Video Extension」が必要）
     - HEIC・TIFF は表示用に JPEG のコピーを `previews/` に作る（Windows の WebView が表示できないため）
+- **受け取りフォルダ**：設定（⌘,）→ ライブラリの「受け取りフォルダ」で選んだフォルダの直下に置かれた画像・動画を、自動で取り込む（[WATCH.md](WATCH.md)）
+  - 取り込んだ元のファイルは、そのフォルダの中の「取り込み済み」へ移す（消さない）。サブフォルダの中は見ない
+  - フォルダごとに入れる先（フォルダ）とタグを決められる。監視するのはそのライブラリを開いている間だけ。設定はこのパソコンに保存する
 - **ブラウザから保存**（Chrome / Edge の拡張機能）：Web ページの画像をライブラリへ。保存した画像には元のページの URL が付き、詳細パネルから開ける
   - 画像を右クリック →「Stockroom に保存」、Alt（Mac は Option）+右クリックですぐ保存
   - 「このページの画像を一覧して保存…」：ページ内の画像（srcset の大きい版、画像へのリンク、CSS の背景も）を大きさ・形式で絞り込んでまとめて保存

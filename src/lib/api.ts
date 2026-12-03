@@ -466,6 +466,27 @@ export interface ShareInfo {
   urls: string[];
 }
 
+/** 受け取りフォルダ（src-tauri/src/watch.rs、docs/WATCH.md）。この PC の設定に、開いているライブラリごとに持つ。 */
+export interface WatchFolder {
+  path: string;
+  enabled: boolean;
+  /** 入れる先のフォルダの id。null = 未分類 */
+  folder: string | null;
+  tags: string[];
+  /** null = まだ読んでいない（足した直後） */
+  state: "watching" | "off" | "missing" | "unreadable" | null;
+  error: string | null;
+}
+
+/** 受け取りフォルダから一度に取り込んだ結果（"watch-import" イベント）。 */
+export interface WatchReport {
+  folder: string;
+  imported: number;
+  duplicates: number;
+  failed: string[];
+  kinds: Partial<Record<ItemKind, number>>;
+}
+
 /** A change made from Claude, recorded so it can be undone (src-tauri/src/changes.rs). */
 export interface Change {
   id: number;
@@ -601,6 +622,12 @@ export const api = {
   stopAllShares: () => invoke<ShareStatus>("stop_all_shares"),
   /** A URL as a QR code (SVG markup). */
   shareQr: (text: string) => invoke<string>("share_qr", { text }),
+  listWatchFolders: () => invoke<WatchFolder[]>("list_watch_folders"),
+  addWatchFolder: (path: string, folder: string | null, tags: string[]) =>
+    invoke<WatchFolder[]>("add_watch_folder", { path, folder, tags }),
+  updateWatchFolder: (path: string, enabled: boolean, folder: string | null, tags: string[]) =>
+    invoke<WatchFolder[]>("update_watch_folder", { path, enabled, folder, tags }),
+  removeWatchFolder: (path: string) => invoke<WatchFolder[]>("remove_watch_folder", { path }),
   listChanges: () => invoke<Change[]>("list_changes"),
   /** Reverts a change made from Claude; `skipped` = entries edited again since, left alone. */
   undoChange: (id: number) => invoke<{ summary: string; skipped: number }>("undo_change", { id }),

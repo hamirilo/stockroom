@@ -8,6 +8,7 @@ use crate::import::{self, ImportSummary, Source};
 use crate::library::{Holder, Library};
 use crate::mcp;
 use crate::share;
+use crate::watch;
 use crate::webimport;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -26,6 +27,8 @@ pub struct AppState {
     pub mcp: Mutex<McpServer>,
     /// Folders shared on the local network (share.rs).
     pub share: Mutex<ShareServer>,
+    /// 受け取りフォルダ（watch.rs）：開いているライブラリの設定と、見張りの状態。
+    pub watch: watch::Shared,
     /// Extensions waiting for the user to allow them to connect: id -> answer.
     pairing: Mutex<std::collections::HashMap<String, std::sync::mpsc::Sender<bool>>>,
 }
@@ -130,6 +133,8 @@ struct KnownLibrary {
     favorite: bool,
     /// ms; 0 = never opened (e.g. only copied into).
     last_opened: i64,
+    /// 受け取りフォルダ（docs/WATCH.md）。パスは PC ごとに違うので、library.db ではなくここに持つ。
+    watch: Vec<watch::WatchFolder>,
 }
 
 /// Recent libraries kept besides the favourites.
@@ -146,13 +151,16 @@ impl Settings {
                 path: path.to_path_buf(),
                 favorite: false,
                 last_opened: if opened { now } else { 0 },
+                watch: vec![],
             }),
         }
         self.libraries.sort_by(|a, b| b.last_opened.cmp(&a.last_opened));
         let mut recent = 0;
+        // Ones with 受け取りフォルダ stay too: dropping them would drop that setting.
         self.libraries.retain(|l| {
-            recent += usize::from(!l.favorite);
-            l.favorite || recent <= RECENT_LIBRARIES
+            let kept = l.favorite || !l.watch.is_empty();
+            recent += usize::from(!kept);
+            kept || recent <= RECENT_LIBRARIES
         });
     }
 }
@@ -297,10 +305,12 @@ fn activate(app: &AppHandle, state: &AppState, mut lib: Library) -> CmdResult<Li
         root: lib.root.display().to_string(),
         name: library_name(&lib.root),
     };
-    update_settings(app, |s| {
+    let watched = update_settings(app, |s| {
         s.last_library = Some(lib.root.clone());
         s.remember(&lib.root, true);
+        s.libraries.iter().find(|l| l.path == lib.root).map(|l| l.watch.clone()).unwrap_or_default()
     })?;
+    *state.watch.config.lock().unwrap() = watch::Config { root: Some(lib.root.clone()), folders: watched };
     *state.lib.lock().unwrap() = Some(lib);
     // The folders this library shares (none: the port is closed).
     apply_share(app);
@@ -971,6 +981,151 @@ pub(crate) fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+// ------------------------------------------------------ 受け取りフォルダ
+
+/// 受け取りフォルダ 1 つ（設定と、今の状態）。docs/WATCH.md
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchFolderInfo {
+    path: String,
+    enabled: bool,
+    folder: Option<String>,
+    tags: Vec<String>,
+    /// まだ一度も読んでいなければ None（足した直後）。
+    state: Option<watch::State>,
+    error: Option<String>,
+}
+
+fn watch_list(state: &AppState) -> Vec<WatchFolderInfo> {
+    let config = state.watch.config.lock().unwrap().clone();
+    let status = state.watch.status.lock().unwrap();
+    config
+        .folders
+        .into_iter()
+        .map(|f| {
+            let st = status.get(&f.path);
+            WatchFolderInfo {
+                path: f.path.display().to_string(),
+                enabled: f.enabled,
+                folder: f.folder,
+                tags: f.tags,
+                state: st.map(|s| s.state),
+                error: st.and_then(|s| s.error.clone()),
+            }
+        })
+        .collect()
+}
+
+/// 開いているライブラリの受け取りフォルダを変えて保存し、見張りにも渡す。
+fn change_watch(
+    app: &AppHandle,
+    state: &AppState,
+    f: impl FnOnce(&mut Vec<watch::WatchFolder>, &std::path::Path) -> CmdResult<()>,
+) -> CmdResult<Vec<WatchFolderInfo>> {
+    let root = state.watch.config.lock().unwrap().root.clone().ok_or("ライブラリが開かれていません")?;
+    let folders = update_settings(app, |s| {
+        s.remember(&root, false);
+        let l = s.libraries.iter_mut().find(|l| l.path == root).ok_or("ライブラリが見つかりません")?;
+        let mut next = l.watch.clone();
+        f(&mut next, &root)?;
+        l.watch = next.clone();
+        Ok::<_, String>(next)
+    })??;
+    let mut config = state.watch.config.lock().unwrap();
+    if config.root.as_ref() == Some(&root) {
+        config.folders = folders;
+    }
+    drop(config);
+    Ok(watch_list(state))
+}
+
+fn clean_tags(tags: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for t in tags.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+        if !out.contains(&t) {
+            out.push(t);
+        }
+    }
+    out
+}
+
+#[tauri::command]
+pub fn list_watch_folders(state: State<AppState>) -> Vec<WatchFolderInfo> {
+    watch_list(&state)
+}
+
+#[tauri::command]
+pub fn add_watch_folder(
+    app: AppHandle,
+    state: State<AppState>,
+    path: PathBuf,
+    folder: Option<String>,
+    tags: Vec<String>,
+) -> CmdResult<Vec<WatchFolderInfo>> {
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("フォルダが見つかりません".into());
+    }
+    change_watch(&app, &state, |list, root| {
+        if watch::overlaps(&path, root) {
+            return Err("ライブラリのフォルダと重なるフォルダは、受け取りフォルダにできません".into());
+        }
+        if list.iter().any(|w| watch::same_folder(&w.path, &path)) {
+            return Err("このフォルダはすでに受け取りフォルダです".into());
+        }
+        list.push(watch::WatchFolder { path, enabled: true, folder, tags: clean_tags(tags) });
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn update_watch_folder(
+    app: AppHandle,
+    state: State<AppState>,
+    path: PathBuf,
+    enabled: bool,
+    folder: Option<String>,
+    tags: Vec<String>,
+) -> CmdResult<Vec<WatchFolderInfo>> {
+    change_watch(&app, &state, |list, _| {
+        let w = list.iter_mut().find(|w| w.path == path).ok_or("受け取りフォルダが見つかりません")?;
+        *w = watch::WatchFolder { path: w.path.clone(), enabled, folder, tags: clean_tags(tags) };
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn remove_watch_folder(app: AppHandle, state: State<AppState>, path: PathBuf) -> CmdResult<Vec<WatchFolderInfo>> {
+    change_watch(&app, &state, |list, _| {
+        list.retain(|w| w.path != path);
+        Ok(())
+    })
+}
+
+struct WatchHost(AppHandle);
+
+impl watch::Host for WatchHost {
+    fn library(&self) -> &Mutex<Option<Library>> {
+        &self.0.state::<AppState>().inner().lib
+    }
+
+    fn shared(&self) -> &watch::Shared {
+        &self.0.state::<AppState>().inner().watch
+    }
+
+    fn imported(&self, report: &watch::Report) {
+        let _ = self.0.emit("watch-import", report);
+    }
+
+    fn status_changed(&self) {
+        let _ = self.0.emit("watch-status", ());
+    }
+}
+
+/// 受け取りフォルダの見張りを始める（アプリを閉じるまで。ライブラリを開いていなければ何もしない）。
+pub fn start_watch(app: &AppHandle) {
+    watch::start(std::sync::Arc::new(WatchHost(app.clone())));
 }
 
 // ----------------------------------------------------- browser extension

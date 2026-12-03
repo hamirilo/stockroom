@@ -66,6 +66,16 @@ pub struct ImportSummary {
     /// import order, for follow-up changes such as tagging.
     #[serde(skip)]
     pub ids: Vec<String>,
+    /// Per source, in the order given: whether it is in the library now (new
+    /// or already known), as opposed to failed. The watched folders move
+    /// those out of the way (watch.rs).
+    #[serde(skip)]
+    pub settled: Vec<bool>,
+}
+
+/// Whether a file of this name would be imported (a supported type this build takes).
+pub(crate) fn accepts_name(name: &str) -> bool {
+    ext_of(name).is_some()
 }
 
 fn ext_of(name: &str) -> Option<String> {
@@ -447,12 +457,15 @@ pub fn run(
         })
         .collect();
 
+    let settled = outcomes.iter().map(|(o, _)| !matches!(o, Outcome::Failed(_))).collect();
     let mut guard = lib.lock().unwrap();
     let l = guard.as_mut().ok_or("ライブラリが開かれていません")?;
     if l.root != root {
         return Err("インポート中にライブラリが切り替わりました".into());
     }
-    commit(&mut l.conn, outcomes, folder_id.as_deref()).map_err(|e| e.to_string())
+    let mut summary = commit(&mut l.conn, outcomes, folder_id.as_deref()).map_err(|e| e.to_string())?;
+    summary.settled = settled;
+    Ok(summary)
 }
 
 /// Computes perceptual hashes for items imported before they existed, from
