@@ -167,7 +167,8 @@ export type SettingsTab =
   | "libraryKinds"
   | "libraryLinks"
   | "librarySidebar"
-  | "libraryShare";
+  | "libraryShare"
+  | "libraryWatch";
 
 /** Where sidebar entries are hidden: the app's settings or the open library's. */
 export type SidebarScope = "app" | "library";

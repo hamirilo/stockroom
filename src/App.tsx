@@ -26,7 +26,7 @@ import { ExportDialog } from "./components/ExportDialog";
 import { ShareDialog } from "./components/ShareDialog";
 import { Welcome } from "./components/Welcome";
 import { importClipboardFiles, importPaths, undoChanges, undoable } from "./lib/actions";
-import { api, type Change, type ImportSummary } from "./lib/api";
+import { api, type Change, type ImportSummary, type WatchReport } from "./lib/api";
 import { dragRegion } from "./lib/titleBar";
 import { loadAppVersion, scheduleUpdateCheck } from "./lib/update";
 import { installMenuBar } from "./lib/menuBar";
@@ -93,6 +93,33 @@ export default function App() {
         });
         notifyUnusedKinds(kinds);
         added = known = 0;
+        kinds = {};
+      }, 800);
+    });
+    return () => {
+      clearTimeout(timer);
+      unlisten.then((f) => f());
+    };
+  }, []);
+
+  // 受け取りフォルダから取り込んだ（src-tauri/src/watch.rs、docs/WATCH.md）。続けて置かれたものは 1 つのトーストに。
+  // 重複だけなら知らせない（元は「取り込み済み」へ移るので分かる）。失敗はファイルごとにエラーで。
+  useEffect(() => {
+    let added = 0;
+    let kinds: Record<string, number> = {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unlisten = listen<WatchReport>("watch-import", (e) => {
+      const s = useStore.getState();
+      for (const f of e.payload.failed) s.notify({ title: "受け取りフォルダから取り込めませんでした", detail: f, kind: "error" });
+      added += e.payload.imported;
+      for (const [k, n] of Object.entries(e.payload.kinds ?? {})) kinds[k] = (kinds[k] ?? 0) + (n ?? 0);
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const s = useStore.getState();
+        s.refresh();
+        if (added) s.notify({ title: `受け取りフォルダから ${added} 件を追加しました`, kind: "success" });
+        notifyUnusedKinds(kinds);
+        added = 0;
         kinds = {};
       }, 800);
     });

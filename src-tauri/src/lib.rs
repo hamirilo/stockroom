@@ -20,6 +20,7 @@ pub mod sheet;
 pub mod similar;
 pub mod transfer;
 pub mod videos;
+pub mod watch;
 pub mod webimport;
 
 use commands::*;
@@ -132,10 +133,15 @@ pub fn run() {
             start_web_import(app.handle());
             start_lock_refresh(app.handle());
             start_mcp(app.handle());
+            start_watch(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             open_last_library,
+            list_watch_folders,
+            add_watch_folder,
+            update_watch_folder,
+            remove_watch_folder,
             create_library,
             open_library,
             get_app_settings,

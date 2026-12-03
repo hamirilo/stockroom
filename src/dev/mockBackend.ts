@@ -515,6 +515,18 @@ function shareStatus() {
   };
 }
 
+// 受け取りフォルダ（watch.rs）。モックでは見張らず、設定だけを持つ。
+const watchFolders: { path: string; enabled: boolean; folder: string | null; tags: string[] }[] = [];
+
+function watchList() {
+  return watchFolders.map((w) => ({
+    ...w,
+    tags: [...w.tags],
+    state: w.enabled ? "watching" : "off",
+    error: null,
+  }));
+}
+
 function mcpStatus() {
   const on = mcp.enabled;
   return {
@@ -865,6 +877,20 @@ function handle(cmd: string, a: any): unknown {
     case "stop_all_shares":
       shares.clear();
       return shareStatus();
+    case "list_watch_folders":
+      return watchList();
+    case "add_watch_folder":
+      if (watchFolders.some((w) => w.path === a.path)) throw "このフォルダはすでに受け取りフォルダです";
+      watchFolders.push({ path: a.path, enabled: true, folder: a.folder, tags: a.tags });
+      return watchList();
+    case "update_watch_folder": {
+      const w = watchFolders.find((x) => x.path === a.path);
+      if (w) Object.assign(w, { enabled: a.enabled, folder: a.folder, tags: a.tags });
+      return watchList();
+    }
+    case "remove_watch_folder":
+      watchFolders.splice(0, watchFolders.length, ...watchFolders.filter((w) => w.path !== a.path));
+      return watchList();
     case "share_qr":
       // A stand-in: a framed square, not a code a camera can read.
       return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff"/><rect x="1" y="1" width="8" height="8" fill="none" stroke="#000"/></svg>';
@@ -1099,7 +1125,8 @@ function handle(cmd: string, a: any): unknown {
     case "plugin:dialog|confirm":
       return window.confirm(a.message);
     case "plugin:dialog|open":
-      return null;
+      // Lets a 受け取りフォルダ be added; other picks are cancelled.
+      return a.options?.title === "受け取りフォルダを選択" ? `/Users/mock/Desktop/スクリーンショット${watchFolders.length || ""}` : null;
     case "plugin:dialog|save":
       // Lets the contact sheet be "saved" (see save_file); other saves are cancelled.
       return a.options?.title === "まとめて出力" ? `/mock/${a.options.defaultPath}` : null;
