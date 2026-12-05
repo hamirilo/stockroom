@@ -10,7 +10,7 @@ use crate::{search, similar};
 
 pub type DbResult<T> = rusqlite::Result<T>;
 
-const SCHEMA_VERSION: i32 = 26;
+const SCHEMA_VERSION: i32 = 27;
 
 const SETTINGS_TABLE: &str = "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)";
 
@@ -393,6 +393,15 @@ pub fn migrate(conn: &Connection) -> DbResult<()> {
         add_column(c, "items", "adopted", "INTEGER NOT NULL DEFAULT 0")?;
         Ok(())
     })?;
+    // 撮影日（EXIF）と元ファイルの作成日・更新日、UTC のミリ秒（docs/EXIF.md）。
+    // exif_checked = 0 の画像は、開いたあと裏で保管庫のファイルから撮影日を読む。
+    step(27, &|c| {
+        add_column(c, "items", "taken_at", "INTEGER")?;
+        add_column(c, "items", "file_created_at", "INTEGER")?;
+        add_column(c, "items", "file_modified_at", "INTEGER")?;
+        add_column(c, "items", "exif_checked", "INTEGER NOT NULL DEFAULT 0")?;
+        Ok(())
+    })?;
     // New steps go above; the last one must be SCHEMA_VERSION.
     debug_assert!(
         conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))? >= SCHEMA_VERSION,
@@ -499,6 +508,11 @@ pub struct Item {
     pub parent_id: Option<String>,
     /// The child picked among its parent's children (採用); at most one per parent.
     pub adopted: bool,
+    /// 撮影日（EXIF）、UTC のミリ秒。None = 無い・まだ読んでいない（docs/EXIF.md）。
+    pub taken_at: Option<i64>,
+    /// 元ファイルの作成日・更新日（ディスクから取り込んだときだけ）。
+    pub file_created_at: Option<i64>,
+    pub file_modified_at: Option<i64>,
     /// A parent that a list holds only because a child of it matches (`ItemQuery::with_parents`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub via_child: bool,
@@ -528,7 +542,34 @@ pub struct NewItem {
     pub preview: Option<String>,
     /// Videos: the length in milliseconds.
     pub duration_ms: Option<i64>,
+    pub dates: ItemDates,
 }
+
+/// 取り込むときに分かった日付（docs/EXIF.md）。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ItemDates {
+    pub taken: Option<crate::exif::Taken>,
+    pub file_created_at: Option<i64>,
+    pub file_modified_at: Option<i64>,
+    /// EXIF を読み終えた（画像を取り込むとき）。false の画像は後追いで読む。
+    pub exif_checked: bool,
+}
+
+/// `Taken`（その場の時計の秒 ?w・ミリ秒 ?m・時差の分 ?o）を UTC のミリ秒にする SQL。
+/// 時差が無ければこの PC の時間帯の時刻とみなす（SQLite の 'utc' 修飾子）。
+fn taken_sql(w: u8, m: u8, o: u8) -> String {
+    format!(
+        "CASE WHEN ?{w} IS NULL THEN NULL \
+         WHEN ?{o} IS NULL THEN unixepoch(?{w}, 'unixepoch', 'utc') * 1000 + ?{m} \
+         ELSE (?{w} - ?{o} * 60) * 1000 + ?{m} END"
+    )
+}
+
+/// 「撮影日」の並びに使う日付：撮影日、無ければ元ファイルの作成日と更新日の早いほう、
+/// それも無ければ追加日。`src/lib/dates.ts` の `photoDate` と同じ。
+const PHOTO_DATE: &str = "COALESCE(items.taken_at, \
+     MIN(COALESCE(items.file_created_at, items.file_modified_at), COALESCE(items.file_modified_at, items.file_created_at)), \
+     items.imported_at)";
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -622,6 +663,8 @@ pub enum SortKey {
     Rating,
     /// User-defined order inside a folder; other views fall back to import order.
     Manual,
+    /// 撮影日（無ければファイルの日付、追加日。`PHOTO_DATE`）。
+    TakenAt,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -672,7 +715,8 @@ const ITEM_COLS: &str = "items.id, items.name, items.file_name, items.ext, items
      (SELECT group_concat(tag_id) FROM item_tags WHERE item_id = items.id), \
      items.rotation, items.flipped, items.kind, items.source_url, \
      EXISTS (SELECT 1 FROM tray WHERE tray.item_id = items.id), \
-     items.duration_ms, items.parent_id, items.adopted";
+     items.duration_ms, items.parent_id, items.adopted, \
+     items.taken_at, items.file_created_at, items.file_modified_at";
 
 fn row_to_item(r: &rusqlite::Row) -> DbResult<Item> {
     let tag_ids: Option<String> = r.get(16)?;
@@ -704,6 +748,9 @@ fn row_to_item(r: &rusqlite::Row) -> DbResult<Item> {
         duration_ms: r.get(22)?,
         parent_id: r.get(23)?,
         adopted: r.get::<_, i64>(24)? != 0,
+        taken_at: r.get(25)?,
+        file_created_at: r.get(26)?,
+        file_modified_at: r.get(27)?,
         via_child: false,
         group: None,
         distance: None,
@@ -928,6 +975,7 @@ pub fn query_rows(conn: &Connection, q: &ItemQuery) -> DbResult<QueryRows> {
     let dir = if q.desc { "DESC" } else { "ASC" };
     let order = match q.sort {
         SortKey::ImportedAt => format!("items.imported_at {dir}"),
+        SortKey::TakenAt => format!("{PHOTO_DATE} {dir}"),
         SortKey::Name => format!("items.name COLLATE NOCASE {dir}"),
         SortKey::Size => format!("items.size {dir}"),
         SortKey::Dimensions => format!("items.width * items.height {dir}"),
@@ -1157,6 +1205,28 @@ pub fn set_phashes(conn: &mut Connection, hashes: &[(String, (u64, u32))]) -> Db
     tx.commit()
 }
 
+/// 撮影日をまだ読んでいない画像：(id, 保管庫のファイル名)。
+pub fn missing_exif(conn: &Connection) -> DbResult<Vec<(String, String)>> {
+    let mut stmt = conn.prepare("SELECT id, file_name FROM items WHERE kind = 'image' AND exif_checked = 0")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+/// 後追いで読んだ撮影日を書き、読み終えた印を付ける（読めなかったものも）。
+pub fn set_taken(conn: &mut Connection, taken: &[(String, Option<crate::exif::Taken>)]) -> DbResult<()> {
+    let tx = conn.transaction()?;
+    {
+        let mut stmt = tx.prepare(&format!(
+            "UPDATE items SET taken_at = {}, exif_checked = 1 WHERE id = ?1",
+            taken_sql(2, 3, 4)
+        ))?;
+        for (id, t) in taken {
+            stmt.execute(params![id, t.map(|t| t.wall_secs), t.map_or(0, |t| t.millis), t.and_then(|t| t.offset_min)])?;
+        }
+    }
+    tx.commit()
+}
+
 pub fn get_items(conn: &Connection, ids: &[String]) -> DbResult<Vec<Item>> {
     if ids.is_empty() {
         return Ok(vec![]);
@@ -1181,9 +1251,12 @@ pub fn item_by_hash(conn: &Connection, hash: &str) -> DbResult<Option<String>> {
 
 pub fn insert_item(tx: &Transaction, it: &NewItem, imported_at: i64) -> DbResult<()> {
     tx.execute(
-        "INSERT INTO items (id, name, file_name, ext, width, height, size, hash, thumb, imported_at, phash, pcolor, preview, kind,
-           duration_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+        &format!(
+            "INSERT INTO items (id, name, file_name, ext, width, height, size, hash, thumb, imported_at, phash, pcolor, preview, kind,
+               duration_ms, file_created_at, file_modified_at, exif_checked, taken_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, {})",
+            taken_sql(19, 20, 21)
+        ),
         params![
             it.id,
             it.name,
@@ -1199,7 +1272,13 @@ pub fn insert_item(tx: &Transaction, it: &NewItem, imported_at: i64) -> DbResult
             it.phash.map(|(_, c)| c),
             it.preview,
             it.kind.as_str(),
-            it.duration_ms
+            it.duration_ms,
+            it.dates.file_created_at,
+            it.dates.file_modified_at,
+            it.dates.exif_checked,
+            it.dates.taken.map(|t| t.wall_secs),
+            it.dates.taken.map_or(0, |t| t.millis),
+            it.dates.taken.and_then(|t| t.offset_min)
         ],
     )?;
     Ok(())
@@ -2623,6 +2702,7 @@ mod tests {
                 phash: None,
                 preview: None,
                 duration_ms: None,
+                dates: Default::default(),
             },
             at,
         )
@@ -4037,5 +4117,38 @@ mod tests {
             )
             .unwrap();
         assert_eq!((phash, pos), (42, 9.0), "existing hashes / positions untouched");
+    }
+
+    /// 撮影日順：撮影日 → 作成日と更新日の早いほう → 追加日（docs/EXIF.md）。
+    #[test]
+    fn sort_by_taken_at_with_fallbacks() {
+        let mut conn = mem();
+        for (id, at) in [("added", 5_000), ("taken", 9_000), ("file", 9_500), ("none", 1_000)] {
+            add(&mut conn, id, id, at);
+        }
+        // UTC 1970-01-01 00:00:02（時差 +09:00 の 09:00:02）
+        let t = crate::exif::Taken { wall_secs: 9 * 3600 + 2, millis: 0, offset_min: Some(540) };
+        set_taken(&mut conn, &[("taken".into(), Some(t)), ("none".into(), None)]).unwrap();
+        conn.execute("UPDATE items SET file_created_at = 7000, file_modified_at = 3000 WHERE id = 'file'", []).unwrap();
+        let mut query = q(View::All);
+        query.sort = SortKey::TakenAt;
+        let ids: Vec<String> = query_items(&conn, &query).unwrap().into_iter().map(|i| i.id).collect();
+        // none=1000（追加日）, taken=2000, file=3000（更新日のほうが早い）, added=5000
+        assert_eq!(ids, ["none", "taken", "file", "added"]);
+        let taken = get_items(&conn, &["taken".into()]).unwrap().remove(0);
+        assert_eq!(taken.taken_at, Some(2000));
+        assert!(missing_exif(&conn).unwrap().iter().all(|(id, _)| id != "taken" && id != "none"));
+    }
+
+    /// 時差の無い撮影日はこの PC の時間帯の時刻とみなす。
+    #[test]
+    fn taken_without_offset_is_local_time() {
+        let mut conn = mem();
+        add(&mut conn, "a", "a", 1);
+        let t = crate::exif::Taken { wall_secs: 1_683_887_415, millis: 250, offset_min: None };
+        set_taken(&mut conn, &[("a".into(), Some(t))]).unwrap();
+        let local: i64 = conn.query_row("SELECT unixepoch(1683887415, 'unixepoch', 'utc')", [], |r| r.get(0)).unwrap();
+        let got = get_items(&conn, &["a".into()]).unwrap()[0].taken_at;
+        assert_eq!(got, Some(local * 1000 + 250));
     }
 }

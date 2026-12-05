@@ -3,6 +3,7 @@
 //! afterwards in a single transaction.
 
 use crate::db::{self, NewItem};
+use crate::exif;
 use crate::formats;
 use crate::library::{self, Library};
 use crate::orient::{self, OrientOp, Orientation};
@@ -294,12 +295,13 @@ fn process(
     if let Some(ext) = video {
         return process_video(src, ext, root, dedupe);
     }
-    let (name, data) = match src {
+    let (name, data, files) = match src {
         Source::Path { path, .. } => {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            (name, fs::read(path).map_err(|e| e.to_string())?)
+            let files = exif::file_dates(&path);
+            (name, fs::read(path).map_err(|e| e.to_string())?, files)
         }
-        Source::Bytes { name, data } => (name, data),
+        Source::Bytes { name, data } => (name, data, (None, None)),
     };
     let ext = ext_of(&name).ok_or("unsupported file type")?;
     let hash = hex::encode(Sha256::digest(&data));
@@ -355,6 +357,12 @@ fn process(
         phash: Some(phash),
         preview,
         duration_ms: None,
+        dates: db::ItemDates {
+            taken: exif::taken_from_bytes(&data),
+            file_created_at: files.0,
+            file_modified_at: files.1,
+            exif_checked: true,
+        },
     }))
 }
 
@@ -366,6 +374,10 @@ fn process_video(
     root: &Path,
     dedupe: impl Fn(&str) -> Option<Outcome>,
 ) -> Result<Outcome, String> {
+    let files = match &src {
+        Source::Path { path, .. } => exif::file_dates(path),
+        Source::Bytes { .. } => (None, None),
+    };
     let (name, stored, hash, size) = match src {
         Source::Path { path, .. } => {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -420,6 +432,7 @@ fn process_video(
         phash: None,
         preview: None,
         duration_ms: info.duration_ms,
+        dates: db::ItemDates { file_created_at: files.0, file_modified_at: files.1, ..Default::default() },
     }))
 }
 
@@ -471,6 +484,30 @@ pub fn run(
 /// Computes perceptual hashes for items imported before they existed, from
 /// their thumbnails. Like `run`, the library is locked only at the ends.
 /// Returns how many were computed.
+/// 撮影日をまだ読んでいない画像（EXIF を読む前に取り込んだもの）を保管庫のファイルから読む
+/// （docs/EXIF.md「後追いで読む流れ」）。撮影日が入った件数を返す。
+pub fn read_missing_exif(lib: &Mutex<Option<Library>>) -> Result<usize, String> {
+    let (root, missing) = {
+        let guard = lib.lock().unwrap();
+        let l = guard.as_ref().ok_or("ライブラリが開かれていません")?;
+        (l.root.clone(), db::missing_exif(&l.conn).map_err(|e| e.to_string())?)
+    };
+    if missing.is_empty() {
+        return Ok(0);
+    }
+    let taken: Vec<(String, Option<exif::Taken>)> = missing
+        .par_iter()
+        .map(|(id, file_name)| (id.clone(), exif::taken_from_path(&library::stored_file(&root, id, file_name))))
+        .collect();
+    let mut guard = lib.lock().unwrap();
+    let l = guard.as_mut().ok_or("ライブラリが開かれていません")?;
+    if l.root != root {
+        return Err("読み込み中にライブラリが切り替わりました".into());
+    }
+    db::set_taken(&mut l.conn, &taken).map_err(|e| e.to_string())?;
+    Ok(taken.iter().filter(|(_, t)| t.is_some()).count())
+}
+
 pub fn compute_missing_phashes(lib: &Mutex<Option<Library>>) -> Result<usize, String> {
     let (root, missing) = {
         let guard = lib.lock().unwrap();
@@ -935,5 +972,50 @@ mod tests {
     fn sanitize_names() {
         assert_eq!(sanitize("a/b:c?.png"), "a_b_c_.png");
         assert_eq!(sanitize(" ..."), "image");
+    }
+
+    /// 取り込みで撮影日と元ファイルの日付が入り、EXIF を読む前の画像は後追いで入る（docs/EXIF.md）。
+    #[test]
+    fn taken_at_on_import_and_backfill() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = Mutex::new(Some(Library::create(&tmp.path().join("L.library")).unwrap()));
+        let src = tmp.path().join("src");
+        fs::create_dir_all(&src).unwrap();
+        // EXIF の後ろに本物の画像を付ける（取り込みは画像として読めるものだけ）。
+        let mut png = Vec::new();
+        image::RgbImage::new(4, 4).write_to(&mut std::io::Cursor::new(&mut png), ImageFormat::Png).unwrap();
+        let jpeg = {
+            let mut j = Vec::new();
+            image::DynamicImage::ImageRgb8(image::RgbImage::new(4, 4))
+                .write_to(&mut std::io::Cursor::new(&mut j), ImageFormat::Jpeg)
+                .unwrap();
+            // SOI の直後に EXIF の APP1 を差し込む。
+            let exif = crate::exif::tests::sample_jpeg();
+            let app1 = &exif[2..exif.len() - 2];
+            [&j[..2], app1, &j[2..]].concat()
+        };
+        fs::write(src.join("photo.jpg"), &jpeg).unwrap();
+        fs::write(src.join("plain.png"), &png).unwrap();
+        run(&lib, collect_files(std::slice::from_ref(&src)), None, |_, _| {}).unwrap();
+
+        let by_name = |lib: &Mutex<Option<Library>>| {
+            let g = lib.lock().unwrap();
+            let items = db::query_items(&g.as_ref().unwrap().conn, &db::ItemQuery::default()).unwrap();
+            items.into_iter().map(|i| (i.name.clone(), i)).collect::<HashMap<_, _>>()
+        };
+        let items = by_name(&lib);
+        // 2023-05-12 10:30:15.5 +09:00 = 01:30:15.5 UTC
+        assert_eq!(items["photo.jpg"].taken_at, Some(1_683_855_015_500));
+        assert_eq!(items["plain.png"].taken_at, None);
+        assert!(items["photo.jpg"].file_modified_at.is_some(), "ディスクから取り込むと元ファイルの更新日が入る");
+        assert_eq!(read_missing_exif(&lib).unwrap(), 0, "取り込みで読み終えている");
+
+        // EXIF を読む前に取り込んだ画像（exif_checked = 0）は後追いで入る。
+        lib.lock().unwrap().as_ref().unwrap().conn
+            .execute("UPDATE items SET taken_at = NULL, exif_checked = 0", [])
+            .unwrap();
+        assert_eq!(read_missing_exif(&lib).unwrap(), 1);
+        assert_eq!(by_name(&lib)["photo.jpg"].taken_at, Some(1_683_855_015_500));
+        assert_eq!(read_missing_exif(&lib).unwrap(), 0, "読めなかった plain.png も読み直さない");
     }
 }

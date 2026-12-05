@@ -530,6 +530,7 @@ mod tests {
             phash: None,
             preview: None,
             duration_ms: None,
+            dates: Default::default(),
         };
         db::insert_item(&tx, &it, 1).unwrap();
         tx.commit().unwrap();

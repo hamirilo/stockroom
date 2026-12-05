@@ -157,6 +157,11 @@ export interface Item {
   parentId: string | null;
   /** The child picked among its parent's children (採用); at most one per parent. */
   adopted: boolean;
+  /** 撮影日（EXIF）、UTC のミリ秒。null = 無い・まだ読んでいない（docs/EXIF.md）。 */
+  takenAt: number | null;
+  /** 元ファイルの作成日・更新日。ディスクから取り込んだものだけ。 */
+  fileCreatedAt: number | null;
+  fileModifiedAt: number | null;
   /** A parent in a list only because a child of it matches (docs/LINKS.md): "中に該当あり". */
   viaChild?: boolean;
   /** A parent's row (links on): the children listed with it (`groupItems`), shown under it while opened (▸). */
@@ -303,7 +308,23 @@ export interface LinkPlacement {
   adopted: boolean;
 }
 
-export type SortKey = "importedAt" | "name" | "size" | "dimensions" | "rating" | "manual";
+/** EXIF のカメラ・撮影設定・位置（`exif::Details`）。無いものは null。 */
+export interface ExifDetails {
+  camera: string | null;
+  lens: string | null;
+  fNumber: number | null;
+  /** 「1/120」「2.5」のような秒数。 */
+  exposure: string | null;
+  iso: number | null;
+  /** mm */
+  focalLength: number | null;
+  /** 35mm 判換算の mm */
+  focalLength35: number | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+export type SortKey = "importedAt" | "takenAt" | "name" | "size" | "dimensions" | "rating" | "manual";
 
 export interface ItemQuery {
   view: View;
@@ -536,6 +557,8 @@ export const api = {
   revealItem: (id: string) => invoke<void>("reveal_item", { id }),
   /** A video's codecs, read from its headers (null = not found). */
   videoCodecs: (id: string) => invoke<VideoCodecs>("video_codecs", { id }),
+  /** 画像のカメラ・撮影設定・位置（EXIF）。詳細パネルを開いたときにファイルから読む（docs/EXIF.md）。 */
+  itemExif: (id: string) => invoke<ExifDetails>("item_exif", { id }),
   /** Gives a video a thumbnail of the user's (docs/VIDEO.md); returns its file name. */
   setVideoThumb: (id: string, source: VideoThumbSource) => invoke<string>("set_video_thumb", { id, source }),
   /** Back to the frame from the OS. */
@@ -632,6 +655,8 @@ export const api = {
   /** Reverts a change made from Claude; `skipped` = entries edited again since, left alone. */
   undoChange: (id: number) => invoke<{ summary: string; skipped: number }>("undo_change", { id }),
   indexSimilar: () => invoke<number>("index_similar"),
+  /** 撮影日をまだ読んでいない画像を読む。撮影日が入った件数を返す（docs/EXIF.md）。 */
+  indexExif: () => invoke<number>("index_exif"),
   /** Treats these images as "not duplicates" so they aren't proposed together again. */
   dismissDuplicates: (ids: string[]) => invoke<void>("dismiss_duplicates", { ids }),
   undismissDuplicates: (ids: string[]) => invoke<void>("undismiss_duplicates", { ids }),

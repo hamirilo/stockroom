@@ -73,6 +73,7 @@ bun run test           # Rust のユニットテスト + 型チェック
 | [VIDEO.md](docs/VIDEO.md) | 動画（MP4・MOV・WebM）：取り込み・サムネイル・再生 |
 | [LINKS.md](docs/LINKS.md) | 親子の紐づけ：動画にサムネイル案を付ける、ライブラリごとに有効・無効 |
 | [OPEN_EXTERNAL.md](docs/OPEN_EXTERNAL.md) | 外部アプリで開く：見るときは原本を読み取り専用で、編集するときはコピーを書き出して渡す |
+| [EXIF.md](docs/EXIF.md) | 撮影日・カメラ情報（EXIF）と元ファイルの作成日・更新日、撮影日での並べ替え |
 | [EXPORT.md](docs/EXPORT.md) | ライブラリ全体の書き出し（すべてのファイルをフォルダ構成どおりに） |
 | [WATCH.md](docs/WATCH.md) | 受け取りフォルダ：決めたフォルダを見張って取り込む |
 | [ROADMAP.md](docs/ROADMAP.md) | 今後の予定 |

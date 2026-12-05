@@ -2,6 +2,7 @@ pub mod appdirs;
 pub mod changes;
 pub mod commands;
 pub mod db;
+pub mod exif;
 pub mod export;
 pub mod formats;
 pub mod import;
@@ -165,6 +166,8 @@ pub fn run() {
             empty_trash,
             reveal_item,
             video_codecs,
+            item_exif,
+            index_exif,
             open_external::open_items,
             open_external::open_items_with,
             open_external::apps_for_items,

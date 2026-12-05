@@ -3,6 +3,7 @@
 // Mirrors the semantics of src-tauri/src/db.rs closely enough for UI work.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { Folder, Item, ItemKind, ItemQuery, KindCounts, Rule, SimilarLevel, Tag } from "../lib/api";
+import { photoDate } from "../lib/dates";
 import { buildHas, NO_CONNECT } from "../lib/limits";
 
 /** The file types of each kind (src-tauri/src/formats.rs `SUPPORTED_EXTS`). */
@@ -30,7 +31,14 @@ type MockItem = Omit<
   | "parentId"
   | "adopted"
   | "ownThumb"
+  | "takenAt"
+  | "fileCreatedAt"
+  | "fileModifiedAt"
 > & {
+  /** 撮影日・元ファイルの日付（docs/EXIF.md）。 */
+  takenAt?: number | null;
+  fileCreatedAt?: number | null;
+  fileModifiedAt?: number | null;
   hue: number;
   /** A video's own thumbnail (a data URL), set from another item or a stand-in (videos/thumb.rs). */
   customThumb?: string;
@@ -100,6 +108,12 @@ function seed() {
       rotation: 0,
       flipped: false,
       hue: (i * 47) % 360,
+      // 撮影日は 3 件に 2 件、追加の順とは関係なく過去 2 年に散らす。残りの半分は元ファイルの日付だけ。
+      ...(i % 3 !== 2
+        ? { takenAt: Date.UTC(2024, 11, 31) - ((i * 7919) % 730) * 86_400_000 - (i % 24) * 3_600_000 }
+        : i % 2
+          ? { fileModifiedAt: Date.UTC(2023, 5, 1) + i * 86_400_000, fileCreatedAt: Date.now() - 86_400_000 }
+          : {}),
       ...(i % 6 === 1 ? { sourceUrl: `https://www.example.com/gallery/${i}?ref=web` } : {}),
     });
   }
@@ -242,6 +256,9 @@ const view = (it: MockItem): Item => {
     inTray: tray.has(it.id),
     parentId: it.parentId ?? null,
     adopted: it.adopted ?? false,
+    takenAt: it.takenAt ?? null,
+    fileCreatedAt: it.fileCreatedAt ?? null,
+    fileModifiedAt: it.fileModifiedAt ?? null,
     preview: null,
     folderId,
     tagIds,
@@ -465,7 +482,9 @@ function queryRows(q: ItemQuery): Item[] {
           ? i.width * i.height
           : q.sort === "rating"
             ? i.rating
-            : i.importedAt;
+            : q.sort === "takenAt"
+              ? photoDate(view(i))
+              : i.importedAt;
   r = [...r].sort((a, b) => pin(a, b) || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (q.desc ? -1 : 1));
   return (v.kind === "similar" ? similar(r, q.similarLevel ?? "standard") : r).map(view);
 }
@@ -706,6 +725,24 @@ function handle(cmd: string, a: any): unknown {
     }
     case "video_codecs":
       return { video: "H.264", audio: "AAC", frameRate: 29.97 };
+    case "item_exif": {
+      // 撮影日のある画像にだけカメラ情報。位置は半分に。
+      const it = items.find((i) => i.id === a.id);
+      const none = { camera: null, lens: null, fNumber: null, exposure: null, iso: null, focalLength: null, focalLength35: null, latitude: null, longitude: null };
+      if (!it?.takenAt) return none;
+      const gps = it.takenAt % 2 === 0;
+      return {
+        camera: "Canon EOS R5",
+        lens: "RF24-70mm F2.8 L IS USM",
+        fNumber: 2.8,
+        exposure: "1/250",
+        iso: 400,
+        focalLength: 50,
+        focalLength35: null,
+        latitude: gps ? 35.0116 : null,
+        longitude: gps ? 135.7681 : null,
+      };
+    }
     case "reveal_item":
     case "open_items":
       return;
@@ -798,6 +835,7 @@ function handle(cmd: string, a: any): unknown {
     case "cancel_export":
       return null;
     case "index_similar":
+    case "index_exif":
       return 0;
     case "dismiss_duplicates": {
       const batch = ++dismissSeq;

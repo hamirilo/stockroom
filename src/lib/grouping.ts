@@ -2,7 +2,8 @@
 // the grid, and folds children under their parent (links on).
 // The result is a flattened display list plus the [start, end) of each
 // section, so layouts and navigation keep working on plain indices.
-import type { Folder, Item, Tag } from "./api";
+import type { Folder, Item, SortKey, Tag } from "./api";
+import { photoDate } from "./dates";
 
 export type GroupBy = "none" | "rating" | "tag" | "folder" | "month";
 
@@ -88,16 +89,19 @@ function build(buckets: { items: Item[]; title: string; color?: string | null; r
   return { items, sections };
 }
 
-/** Sections by the year and month an item was added, newest first; local time. */
-function byDate(rows: Item[]) {
+/**
+ * Sections by year and month, newest first; local time. The date is the one the
+ * list is sorted by: the photo date when sorted by it, else when the item was added.
+ */
+function byDate(rows: Item[], dateOf: (i: Item) => number) {
   const buckets = new Map<string, Item[]>();
   for (const i of rows) {
-    const d = new Date(i.importedAt);
+    const d = new Date(dateOf(i));
     const key = `${d.getFullYear()}年${d.getMonth() + 1}月`;
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key)!.push(i);
   }
-  const newest = (list: Item[]) => Math.max(...list.map((i) => i.importedAt));
+  const newest = (list: Item[]) => Math.max(...list.map(dateOf));
   return [...buckets]
     .sort((a, b) => newest(b[1]) - newest(a[1]))
     .map(([title, items]) => ({ items, title }));
@@ -113,6 +117,7 @@ export function groupItems(
   tags: Tag[],
   folders: Folder[],
   links: Links = null,
+  sort: SortKey = "importedAt",
 ): Grouped {
   if (!items.length) return { items, sections: [] };
   const { rows, children } = links ? linkRows(items) : { rows: items, children: new Map<string, Item[]>() };
@@ -151,7 +156,7 @@ export function groupItems(
       ]);
     }
     case "month":
-      return grouped(byDate(rows));
+      return grouped(byDate(rows, sort === "takenAt" ? photoDate : (i) => i.importedAt));
     case "folder":
       return grouped([
         ...folderPaths(folders).map(({ folder, path }) => ({
