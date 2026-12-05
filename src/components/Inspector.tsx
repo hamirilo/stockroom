@@ -33,6 +33,7 @@ import {
   type SelectionInfo,
   type Tag,
   type VideoCodecs,
+  type ExifDetails,
 } from "../lib/api";
 import { VideoThumbField } from "../features/videos/VideoThumbField";
 import { useStore } from "../store";
@@ -198,6 +199,83 @@ function VideoCodecRows({ item }: { item: Item }) {
     </>
   );
 }
+
+/**
+ * 画像のカメラ・撮影設定・位置（EXIF）。パネルを開いたときにファイルから読む。
+ * 読み終わるまでと、値の無い行は出さない（docs/EXIF.md）。
+ */
+function ExifRows({ id }: { id: string }) {
+  const [exif, setExif] = useState<ExifDetails | null>(null);
+  useEffect(() => {
+    let current = true;
+    setExif(null);
+    api.itemExif(id).then(
+      (e) => current && setExif(e),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [id]);
+  if (!exif) return null;
+  const settings = exposureSettings(exif);
+  const { latitude: lat, longitude: lon } = exif;
+  return (
+    <>
+      {exif.camera && (
+        <>
+          <dt className="text-dim">カメラ</dt>
+          <dd className="break-words">{exif.camera}</dd>
+        </>
+      )}
+      {exif.lens && (
+        <>
+          <dt className="text-dim">レンズ</dt>
+          <dd className="break-words">{exif.lens}</dd>
+        </>
+      )}
+      {settings && (
+        <>
+          <dt className="text-dim">撮影設定</dt>
+          <dd className="tabular-nums">{settings}</dd>
+        </>
+      )}
+      {lat != null && lon != null && (
+        <>
+          <dt className="text-dim">位置</dt>
+          <dd className="flex min-w-0 flex-wrap items-baseline gap-x-2 tabular-nums">
+            <span className="select-text">
+              {lat.toFixed(5)}, {lon.toFixed(5)}
+            </span>
+            <button
+              className="text-accent hover:underline"
+              title="OpenStreetMap を既定のブラウザで開く"
+              onClick={() => openUrl(mapUrl(lat, lon)).catch((e) => useStore.getState().toast(String(e), true))}
+            >
+              地図で開く
+            </button>
+          </dd>
+        </>
+      )}
+    </>
+  );
+}
+
+/** 「f/2.8 · 1/250 秒 · ISO 400 · 50 mm（35mm 判 75 mm）」。どれも無ければ null。 */
+function exposureSettings(e: ExifDetails): string | null {
+  const num = (n: number) => String(Math.round(n * 10) / 10);
+  const parts = [
+    e.fNumber != null && `f/${num(e.fNumber)}`,
+    e.exposure && `${e.exposure} 秒`,
+    e.iso != null && `ISO ${e.iso}`,
+    e.focalLength != null &&
+      `${num(e.focalLength)} mm${e.focalLength35 && e.focalLength35 !== Math.round(e.focalLength) ? `（35mm 判 ${e.focalLength35} mm）` : ""}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+const mapUrl = (lat: number, lon: number) =>
+  `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lon.toFixed(6)}#map=16/${lat.toFixed(6)}/${lon.toFixed(6)}`;
 
 /** 追加日。秒までは要らないので分まで（2026/10/18 17:31）。 */
 const addedLabel = (t: number) =>
@@ -758,6 +836,26 @@ export function Inspector() {
               </>
             )}
             {single.kind === "video" && <VideoCodecRows item={single} />}
+            {single.kind === "image" && <ExifRows id={single.id} />}
+            {/* いつの写真か：撮影日 → 元ファイルの作成日・更新日 → 追加日。無いものは出さない（docs/EXIF.md）。 */}
+            {single.takenAt != null && (
+              <>
+                <dt className="text-dim">撮影日</dt>
+                <dd className="tabular-nums">{addedLabel(single.takenAt)}</dd>
+              </>
+            )}
+            {single.fileCreatedAt != null && (
+              <>
+                <dt className="text-dim" title="取り込んだ元のファイルの作成日">作成日</dt>
+                <dd className="tabular-nums">{addedLabel(single.fileCreatedAt)}</dd>
+              </>
+            )}
+            {single.fileModifiedAt != null && (
+              <>
+                <dt className="text-dim" title="取り込んだ元のファイルの更新日">更新日</dt>
+                <dd className="tabular-nums">{addedLabel(single.fileModifiedAt)}</dd>
+              </>
+            )}
             <dt className="text-dim">追加日</dt>
             <dd className="tabular-nums">{addedLabel(single.importedAt)}</dd>
           </>

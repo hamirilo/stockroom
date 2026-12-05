@@ -580,6 +580,7 @@ const NO_PARENTS: ReadonlySet<string> = new Set();
 function arrange(s: {
   view: View;
   groupBy: GroupBy;
+  sort: SortKey;
   openParents: ReadonlySet<string>;
   librarySettings: LibrarySettings;
   rawItems: Item[];
@@ -588,7 +589,7 @@ function arrange(s: {
 }): { items: Item[]; sections: Section[] } {
   if (s.view.kind === "similar") return { items: s.rawItems, sections: similarSections(s.rawItems) };
   // 広げたシェルフはシェルフの順のまま並べる（グループ分けしない）。
-  return groupItems(s.rawItems, s.view.kind === "tray" ? "none" : s.groupBy, s.tags, s.folders, linksFold(s));
+  return groupItems(s.rawItems, s.view.kind === "tray" ? "none" : s.groupBy, s.tags, s.folders, linksFold(s), s.sort);
 }
 
 /** Children go under their parents in the lists, links on (not the trash or the shelf). */
@@ -924,7 +925,16 @@ export const useStore = create<State>((set, get) => ({
       // What was done in the other library can't be taken back here.
       undoStack: [],
     });
-    if (library) get().refresh();
+    if (library) {
+      await get().refresh();
+      // 撮影日を読む前に取り込んだ画像を裏で読み、入ったら一覧を読み直す（docs/EXIF.md）。
+      api.indexExif().then(
+        (n) => {
+          if (n > 0 && seq === librarySeq) void get().refresh();
+        },
+        (e) => console.warn("index_exif", e),
+      );
+    }
   },
   setKinds: (kinds) => {
     const s = get();

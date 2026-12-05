@@ -705,6 +705,13 @@ pub fn video_codecs(state: State<AppState>, id: String) -> CmdResult<crate::vide
     Ok(crate::videos::codecs(&path, &item.ext))
 }
 
+/// 画像のカメラ・撮影設定・位置。詳細パネルを開いたときにファイルから読む（docs/EXIF.md）。
+#[tauri::command]
+pub fn item_exif(state: State<AppState>, id: String) -> CmdResult<crate::exif::Details> {
+    let (_, path) = item_paths(&state, &[id])?.pop().ok_or("画像が見つかりません")?;
+    Ok(crate::exif::details(&path))
+}
+
 /// Gives the video `id` a thumbnail of the user's (docs/VIDEO.md); returns its file name.
 #[tauri::command]
 pub async fn set_video_thumb(app: AppHandle, id: String, source: crate::videos::thumb::Source) -> CmdResult<String> {
@@ -924,6 +931,14 @@ pub async fn import_paths(
     })
     .await
     .map_err(err)?
+}
+
+/// 撮影日をまだ読んでいない画像を読む（docs/EXIF.md）。撮影日が入った件数を返す。
+#[tauri::command]
+pub async fn index_exif(app: AppHandle) -> CmdResult<usize> {
+    tauri::async_runtime::spawn_blocking(move || import::read_missing_exif(&app.state::<AppState>().lib))
+        .await
+        .map_err(err)?
 }
 
 /// Prepares the similar-images view: hashes items that predate the feature.

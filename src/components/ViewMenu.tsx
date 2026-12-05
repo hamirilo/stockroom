@@ -20,7 +20,7 @@ import { useStore, type Layout, type ShowInfo } from "../store";
 /** Every grouping, in the order offered. */
 export const GROUPS: { key: GroupBy; label: string; hint: string }[] = [
   { key: "none", label: "なし", hint: "区切らずに並べる" },
-  { key: "month", label: "年月", hint: "追加した年月ごとに分ける（新しい順）" },
+  { key: "month", label: "年月", hint: "追加した年月ごとに分ける（新しい順）。撮影日順のときは撮影した年月" },
   { key: "rating", label: "評価", hint: "★5 から未評価まで" },
   { key: "tag", label: "タグ", hint: "複数のタグがあるものは各タグに出る" },
   { key: "folder", label: "フォルダ", hint: "「すべて」やサブフォルダ表示で便利" },
@@ -37,6 +37,7 @@ export const LAYOUTS: { key: Layout; label: string; icon: React.ReactNode; hint:
 /** Sort keys. */
 export const SORTS: { key: SortKey; label: string }[] = [
   { key: "importedAt", label: "追加日" },
+  { key: "takenAt", label: "撮影日" },
   { key: "name", label: "名前" },
   { key: "size", label: "ファイルサイズ" },
   { key: "dimensions", label: "サイズ（px）" },

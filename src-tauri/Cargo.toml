@@ -1,6 +1,6 @@
 [package]
 name = "stockroom"
-version = "0.47.0"
+version = "0.48.0"
 description = "A local stockroom for everything you collect"
 authors = ["you"]
 edition = "2021"
@@ -58,6 +58,8 @@ tauri-plugin-notification = "2"
 # the URL, and the URL as a QR code for phones.
 if-addrs = "0.15"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+# 撮影日・カメラ・位置を画像の EXIF から読む（exif.rs、docs/EXIF.md）。
+kamadak-exif = "0.6"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
