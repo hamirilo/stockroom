@@ -29,6 +29,7 @@ pub fn open(path: &std::path::Path) -> DbResult<Connection> {
          PRAGMA synchronous = NORMAL;",
     )?;
     migrate(&conn)?;
+    prune_view_settings(&conn)?;
     Ok(conn)
 }
 
@@ -1786,6 +1787,21 @@ pub fn library_settings(conn: &Connection) -> DbResult<BTreeMap<String, serde_js
     Ok(out)
 }
 
+/// Drops the remembered order, grouping and layout (`view:<view>`,
+/// docs/VIEW_PREFS.md) of folders, smart folders and tags that are gone.
+/// Run when the library is opened, so deletions made anywhere (the app, MCP,
+/// a folder's children going with it) are covered.
+pub fn prune_view_settings(conn: &Connection) -> DbResult<()> {
+    conn.execute(
+        "DELETE FROM settings WHERE
+           (key LIKE 'view:folder:%' AND substr(key, 13) NOT IN (SELECT id FROM folders))
+        OR (key LIKE 'view:smart:%' AND substr(key, 12) NOT IN (SELECT id FROM smart_folders))
+        OR (key LIKE 'view:tag:%' AND substr(key, 10) NOT IN (SELECT CAST(id AS TEXT) FROM tags))",
+        [],
+    )?;
+    Ok(())
+}
+
 /// Stores a setting; `None` (or JSON null) removes it.
 pub fn set_library_setting(conn: &Connection, key: &str, value: Option<&serde_json::Value>) -> DbResult<()> {
     match value.filter(|v| !v.is_null()) {
@@ -3486,6 +3502,38 @@ mod tests {
         // Only unknown kinds = none chosen = all.
         set_library_setting(&conn, "modes", Some(&serde_json::json!(["audio"]))).unwrap();
         assert_eq!(used_kinds(&conn).unwrap(), None);
+    }
+
+    #[test]
+    fn prunes_view_settings_of_what_is_gone() {
+        let conn = mem();
+        let kept = create_folder(&conn, "残る", None).unwrap();
+        let gone = create_folder(&conn, "消える", None).unwrap();
+        conn.execute("INSERT INTO tags (name) VALUES ('残るタグ')", []).unwrap();
+        let tag = conn.last_insert_rowid();
+        let prefs = serde_json::json!({ "sort": "name" });
+        for key in [
+            "view:all".to_string(),
+            format!("view:folder:{kept}"),
+            format!("view:folder:{gone}"),
+            "view:smart:nothing".to_string(),
+            format!("view:tag:{tag}"),
+            format!("view:tag:{}", tag + 1),
+            "modes".to_string(),
+        ] {
+            set_library_setting(&conn, &key, Some(&prefs)).unwrap();
+        }
+        delete_folder(&conn, &gone).unwrap();
+        prune_view_settings(&conn).unwrap();
+        let keys: Vec<String> = library_settings(&conn).unwrap().into_keys().collect();
+        let mut want = vec![
+            "modes".to_string(),
+            "view:all".to_string(),
+            format!("view:folder:{kept}"),
+            format!("view:tag:{tag}"),
+        ];
+        want.sort();
+        assert_eq!(keys, want);
     }
 
     #[test]
