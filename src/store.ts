@@ -892,7 +892,7 @@ export const useStore = create<State>((set, get) => ({
   settingsTab: null,
   lastSettingsTab: "general",
   pairRequest: null,
-  similarLevel: (["strict", "standard", "loose"] as const).find((l) => l === load("similarLevel")) ?? "standard",
+  similarLevel: (["exact", "close", "similar"] as const).find((l) => l === load("similarLevel")) ?? "exact",
   keepPick: new Set(),
   dismissedGroups: 0,
   review: null,

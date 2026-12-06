@@ -997,7 +997,7 @@ export function Grid() {
                       : {
                           keep: keepIds.has(item.id),
                           best: i === 0 || items[i - 1].group !== item.group,
-                          match: Math.round((1 - (item.distance ?? 0) / 64) * 100),
+                          match: item.similarity ?? 100,
                         }
                   }
                   flags={viewKind !== "similar" && viewKind !== "trash"}
