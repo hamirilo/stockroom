@@ -40,7 +40,7 @@ import { useStore } from "../store";
 import { composing } from "../lib/ime";
 import { useMenu, type MenuItem } from "./ContextMenu";
 import { showItemMenu } from "./Grid";
-import { LinksField, LinksOffNote } from "./LinksField";
+import { LinksField, LinksOffNote, LinksTree } from "./LinksField";
 import { RatingStars } from "./RatingStars";
 
 function folderPath(folders: Folder[], id: string): string {
@@ -816,7 +816,7 @@ export function Inspector() {
       {!isTrash && (
         <>
           {/* 無効のライブラリでは見出しの 1 行だけ（docs/LINKS.md「詳細パネル」）。 */}
-          <Heading icon={<LinkIcon size={12} />} title="紐づけ" aside={!links && <LinksOffNote />} />
+          <Heading icon={<LinkIcon size={12} />} title="紐づけ" aside={links ? <LinksTree single={single} /> : <LinksOffNote />} />
           {links && (
             <div className="px-1">
               <LinksField ids={ids} single={single} />

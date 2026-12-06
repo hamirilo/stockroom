@@ -2,9 +2,11 @@
 // いま押せる操作だけを出す（案A、2026-12-06）：紐づけなしなら「親に紐づける…」、
 // 親なら子の行ごとの採用と外す、子なら「これを採用」「これを親にする」「親から外す」。
 // 無効のライブラリでは本文を出さず、見出しの行に `LinksOffNote` を置く。
+// 親と子の関係図は見出しの「関係を見る」から開く（`LinksTree`）。
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { ArrowUpFromLine, Link2, Link2Off, Star, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowUpFromLine, Link2, Link2Off, Network, Star, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { linkedIn, makeParent, toggleAdopted, unlinkItems } from "../lib/actions";
 import { api, type Item } from "../lib/api";
 import { useStore } from "../store";
@@ -71,25 +73,158 @@ function ChildRow({ item, parentId }: { item: Item; parentId: string }) {
   );
 }
 
+type Family = { parent: Item | null; children: Item[] };
+
+/** 同じ一覧の読み直し（`rev`）のあいだは、同じ項目を 1 回だけ読む（節の本文と「関係を見る」で共有）。 */
+let familyRev = -1;
+const familyCache = new Map<string, Promise<Family>>();
+function loadFamily(id: string, rev: number): Promise<Family> {
+  if (rev !== familyRev) {
+    familyRev = rev;
+    familyCache.clear();
+  }
+  let p = familyCache.get(id);
+  if (!p) {
+    p = api.itemFamily(id).catch(() => ({ parent: null, children: [] }));
+    familyCache.set(id, p);
+  }
+  return p;
+}
+
 /**
  * 1 件の親と子。一覧に出ているものではなく DB から読む（絞り込みや検索で子が一覧から
  * 外れていても、親は親として出す）。一覧が読み直されるたび（`rev`）に読み直す。
  */
 function useFamily(id: string | undefined) {
   const rev = useStore((s) => s.rev);
-  const [family, setFamily] = useState<{ id: string; parent: Item | null; children: Item[] } | null>(null);
+  const [family, setFamily] = useState<(Family & { id: string }) | null>(null);
   useEffect(() => {
     if (!id) return;
     let live = true;
-    api
-      .itemFamily(id)
-      .then((f) => live && setFamily({ id, ...f }))
-      .catch(() => live && setFamily({ id, parent: null, children: [] }));
+    void loadFamily(id, rev).then((f) => live && setFamily({ id, ...f }));
     return () => {
       live = false;
     };
   }, [id, rev]);
   return family?.id === id ? family : null;
+}
+
+/**
+ * 親とその子のすべて（関係図用）。子を選んでいるときは、その親の子（兄弟）も読む。
+ * 紐づけが無ければ null。
+ */
+function useTree(single: Item | undefined) {
+  const rev = useStore((s) => s.rev);
+  const [state, setTree] = useState<{ id: string; tree: { root: Item; children: Item[] } | null } | null>(null);
+  useEffect(() => {
+    if (!single) return;
+    let live = true;
+    void (async () => {
+      const f = await loadFamily(single.id, rev);
+      const root = f.parent ?? single;
+      const children = f.parent ? (await loadFamily(f.parent.id, rev)).children : f.children;
+      if (live) setTree({ id: single.id, tree: children.length ? { root, children } : null });
+    })();
+    return () => {
+      live = false;
+    };
+  }, [single, rev]);
+  // 読んでいるあいだは前の図のまま（兄弟を選んだとき、図が消えて閉じないように）。
+  return { tree: state?.tree ?? null, loaded: !!single && state?.id === single.id };
+}
+
+/**
+ * 見出しの右の「関係を見る」と、押すと詳細パネルの左に重ねて出す関係図（docs/LINKS.md「関係図」）。
+ * 親を上に、子をその下に線でつないで並べ、選んでいる項目を青くする。行を押すとその項目を
+ * 選び、図は開いたまま（同じ家族のあいだを行き来できる）。ほかの場所を押す・Esc・紐づけの
+ * 無い項目を選ぶと閉じる（キーで別の家族の項目へ移ったときは、その家族の図に変わる）。
+ * 紐づけが無い項目では「関係を見る」を出さない。
+ */
+export function LinksTree({ single }: { single: Item | undefined }) {
+  const { tree, loaded } = useTree(single);
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState<{ top: number; right: number } | null>(null);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const listed = useStore(useShallow((s) => (tree ? [tree.root, ...tree.children].filter((i) => s.rawItems.some((r) => r.id === i.id)).map((i) => i.id) : [])));
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      const t = e.target as Node;
+      if (!pop.current?.contains(t) && !anchor.current?.contains(t)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  // 紐づけの無い項目を選んだ・紐づけが無くなった：閉じる。別の家族の項目を選んだときは、その家族の図に変わる。
+  useEffect(() => {
+    if (open && loaded && !tree) setOpen(false);
+  }, [open, loaded, tree]);
+  if (!tree || !single || (loaded === false && !open)) return null;
+
+  const toggle = () => {
+    const b = anchor.current?.getBoundingClientRect();
+    const panel = anchor.current?.closest("aside")?.getBoundingClientRect();
+    if (b) setAt({ top: Math.max(8, Math.min(b.top - 8, window.innerHeight - 360)), right: window.innerWidth - (panel?.left ?? b.left) + 8 });
+    setOpen((o) => !o);
+  };
+  const row = (item: Item, child: boolean) => {
+    const me = item.id === single.id;
+    const can = listed.includes(item.id);
+    return (
+      <div key={item.id} className="flex items-center">
+        {child && <span aria-hidden className="mr-1 mb-3 ml-2.5 h-5 w-3.5 shrink-0 rounded-bl-md border-b-[1.5px] border-l-[1.5px] border-line" />}
+        <button
+          disabled={!can && !me}
+          aria-current={me ? "true" : undefined}
+          title={can || me ? undefined : "絞り込みや検索で、いまの一覧には出ていません"}
+          onClick={() => !me && showItem(item, child ? tree.root.id : null)}
+          className={`flex min-w-0 flex-1 items-center gap-2 rounded-md border p-1 text-left disabled:off ${
+            me ? "border-tonal-edge bg-tonal text-on-tonal" : "border-line bg-raised enabled:hover:bg-ink/10"
+          }`}
+        >
+          <Thumb item={item} />
+          <span className="min-w-0 flex-1 truncate text-xs">{item.name}</span>
+          {item.adopted && <Star size={12} fill="currentColor" className="shrink-0 text-amber-500 dark:text-amber-400" aria-label="採用" />}
+        </button>
+      </div>
+    );
+  };
+  return (
+    <>
+      <button
+        ref={anchor}
+        onClick={toggle}
+        aria-expanded={open}
+        title="親と子の関係を図で見る"
+        className={`ml-auto flex items-center gap-1 rounded px-1 font-normal tracking-normal text-accent hover:underline ${open ? "underline" : ""}`}
+      >
+        <Network size={12} /> 関係を見る
+      </button>
+      {open && at && (
+        <div
+          ref={pop}
+          role="dialog"
+          aria-label="紐づけの関係"
+          style={{ top: at.top, right: at.right }}
+          className="fixed z-40 flex max-h-[min(70vh,32rem)] w-72 animate-slide-down flex-col gap-2 rounded-lg border border-line bg-raised p-3 text-xs font-normal tracking-normal text-fg shadow-xl"
+        >
+          <div className="text-[11px] font-semibold text-dim">紐づけの関係</div>
+          <div className="flex min-h-0 flex-col gap-1 overflow-y-auto">
+            {row(tree.root, false)}
+            {tree.children.map((c) => row(c, true))}
+          </div>
+          <div className="text-[11px] text-dim">行を押すとその項目を選びます。Esc で閉じる</div>
+        </div>
+      )}
+    </>
+  );
 }
 
 /** 有効のときの本文。無効のときは呼ばない（Inspector が見出しに `LinksOffNote` を出す）。 */
