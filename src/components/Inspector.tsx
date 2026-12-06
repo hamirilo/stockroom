@@ -852,13 +852,13 @@ export function Inspector() {
             {/* 元のファイルの作成日・更新日（無いものは出さない）→ 追加日。撮影日は節「撮影情報」（docs/EXIF.md）。 */}
             {single.fileCreatedAt != null && (
               <>
-                <dt className="text-dim" title="取り込んだ元のファイルの作成日">作成日</dt>
+                <dt className="text-dim">作成日</dt>
                 <dd className="tabular-nums">{addedLabel(single.fileCreatedAt)}</dd>
               </>
             )}
             {single.fileModifiedAt != null && (
               <>
-                <dt className="text-dim" title="取り込んだ元のファイルの更新日">更新日</dt>
+                <dt className="text-dim">更新日</dt>
                 <dd className="tabular-nums">{addedLabel(single.fileModifiedAt)}</dd>
               </>
             )}
