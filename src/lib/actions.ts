@@ -777,7 +777,7 @@ function queryView(view: View, opts: { tagIds?: number[]; includeSubfolders?: bo
     includeSubfolders: opts.includeSubfolders ?? false,
     minRating: 0,
     filter: { ...EMPTY_FILTER, kinds: queryKinds({ ...s, view }) },
-    similarLevel: "standard",
+    similarLevel: "exact",
     sort: manual ? "manual" : s.sort === "manual" ? "importedAt" : s.sort,
     desc: manual ? false : s.desc,
   });

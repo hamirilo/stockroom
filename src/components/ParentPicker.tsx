@@ -38,7 +38,7 @@ function Dialog() {
         includeSubfolders: false,
         minRating: 0,
         filter: EMPTY_FILTER,
-        similarLevel: "standard",
+        similarLevel: "exact",
         sort: "importedAt",
         desc: true,
       })

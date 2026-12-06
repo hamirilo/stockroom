@@ -430,9 +430,9 @@ function InspectorToggle({ className }: { className: string }) {
 }
 
 const LEVELS: { key: SimilarLevel; label: string; hint: string }[] = [
-  { key: "strict", label: "ほぼ同じ", hint: "リサイズや再保存だけ違う、ほぼ同一の画像" },
-  { key: "standard", label: "似ている", hint: "構図と色が同じ画像（標準）" },
-  { key: "loose", label: "やや似ている", hint: "なんとなく似ている画像まで。無関係なものも混ざります" },
+  { key: "exact", label: "完全一致", hint: "一致 100%：リサイズ・形式違い・再保存など、見た目が完全に同じ画像" },
+  { key: "close", label: "ほぼ同じ", hint: "一致 98% 以上：わずかな画質差やごく小さな違いまで" },
+  { key: "similar", label: "似ている", hint: "一致 95% 以上：少し違いのある画像まで" },
 ];
 
 /**
@@ -443,7 +443,7 @@ const LEVELS: { key: SimilarLevel; label: string; hint: string }[] = [
 function SimilarLevelControl() {
   const level = useStore((s) => s.similarLevel);
   const setLevel = useStore((s) => s.setSimilarLevel);
-  const current = LEVELS.find((l) => l.key === level) ?? LEVELS[1];
+  const current = LEVELS.find((l) => l.key === level) ?? LEVELS[0];
   return (
     <div className="flex shrink-0 items-center gap-2">
       <span className="shrink-0 whitespace-nowrap text-dim @max-6xl:hidden">似ている度合い</span>

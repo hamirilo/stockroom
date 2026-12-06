@@ -10,7 +10,7 @@ use crate::{search, similar};
 
 pub type DbResult<T> = rusqlite::Result<T>;
 
-const SCHEMA_VERSION: i32 = 27;
+const SCHEMA_VERSION: i32 = 28;
 
 const SETTINGS_TABLE: &str = "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)";
 
@@ -403,6 +403,12 @@ pub fn migrate(conn: &Connection) -> DbResult<()> {
         add_column(c, "items", "exif_checked", "INTEGER NOT NULL DEFAULT 0")?;
         Ok(())
     })?;
+    // 精密な重複判定用の特徴量（32×32 輝度＋8×8 色差、similar.rs）。
+    // NULL の画像は「重複の候補」を開いたときにサムネイルから補完する。
+    step(28, &|c| {
+        add_column(c, "items", "pdetail", "BLOB")?;
+        Ok(())
+    })?;
     // New steps go above; the last one must be SCHEMA_VERSION.
     debug_assert!(
         conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))? >= SCHEMA_VERSION,
@@ -520,10 +526,10 @@ pub struct Item {
     /// Similar view only: which group of look-alikes the item belongs to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<u32>,
-    /// Similar view only: how many of the 64 hash bits differ from the best
-    /// copy of the group (0 for the best copy itself).
+    /// Similar view only: similarity percentage (0..=100) against the best copy
+    /// of the group (100 for the best copy itself).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub distance: Option<u32>,
+    pub similarity: Option<u8>,
 }
 
 #[derive(Debug, Clone)]
@@ -538,8 +544,8 @@ pub struct NewItem {
     pub size: i64,
     pub hash: String,
     pub thumb: String,
-    /// Perceptual hash and average colour (see similar.rs).
-    pub phash: Option<(u64, u32)>,
+    /// Perceptual hash, average colour, and fine fingerprint (see similar.rs).
+    pub phash: Option<similar::Fingerprint>,
     pub preview: Option<String>,
     /// Videos: the length in milliseconds.
     pub duration_ms: Option<i64>,
@@ -754,7 +760,7 @@ fn row_to_item(r: &rusqlite::Row) -> DbResult<Item> {
         file_modified_at: r.get(27)?,
         via_child: false,
         group: None,
-        distance: None,
+        similarity: None,
     })
 }
 
@@ -1124,8 +1130,8 @@ impl QueryRows {
 /// What the look-alike grouping reads from the database.
 struct SimilarInput {
     level: similar::Level,
-    /// id -> (perceptual hash, mean colour).
-    hashes: HashMap<String, (i64, u32)>,
+    /// id -> (perceptual hash, mean colour, fine fingerprint).
+    hashes: HashMap<String, (i64, u32, Option<Vec<u8>>)>,
     /// Pairs the user said aren't duplicates.
     dismissed: Vec<(String, String)>,
 }
@@ -1133,9 +1139,14 @@ struct SimilarInput {
 impl SimilarInput {
     fn read(conn: &Connection, level: similar::Level) -> DbResult<Self> {
         let mut stmt =
-            conn.prepare("SELECT id, phash, pcolor FROM items WHERE deleted_at IS NULL AND phash IS NOT NULL")?;
+            conn.prepare("SELECT id, phash, pcolor, pdetail FROM items WHERE deleted_at IS NULL AND phash IS NOT NULL")?;
         let hashes = stmt
-            .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get::<_, Option<u32>>(2)?.unwrap_or(0)))))?
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    (r.get(1)?, r.get::<_, Option<u32>>(2)?.unwrap_or(0), r.get::<_, Option<Vec<u8>>>(3)?),
+                ))
+            })?
             .collect::<DbResult<_>>()?;
         let mut stmt = conn.prepare("SELECT a, b FROM dismissed_pairs")?;
         let dismissed = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<DbResult<_>>()?;
@@ -1153,14 +1164,17 @@ fn similar_groups(items: Vec<Item>, input: SimilarInput) -> Vec<Item> {
         .filter(|i| hashes.contains_key(&i.id))
         .map(Some)
         .collect();
-    let entries: Vec<similar::Entry> = items
-        .iter()
-        .flatten()
-        .map(|i| {
-            let (hash, color) = hashes[&i.id];
-            similar::Entry { hash: hash as u64, color, width: i.width, height: i.height }
-        })
-        .collect();
+    let make_entry = |i: &Item| {
+        let (hash, color, ref detail) = hashes[&i.id];
+        similar::Entry {
+            hash: hash as u64,
+            color,
+            detail: detail.as_deref(),
+            width: i.width,
+            height: i.height,
+        }
+    };
+    let entries: Vec<similar::Entry<'_>> = items.iter().flatten().map(&make_entry).collect();
     // Pairs the user dismissed, as entry indices (smaller first). Pairs with an
     // item that isn't among the entries are skipped.
     let index: HashMap<&str, usize> =
@@ -1171,36 +1185,40 @@ fn similar_groups(items: Vec<Item>, input: SimilarInput) -> Vec<Item> {
             excluded.insert((i.min(j), i.max(j)));
         }
     }
+    let groups = similar::groups_except(&entries, level, &excluded);
+    drop(entries);
     let mut out = Vec::new();
-    for (n, group) in similar::groups_except(&entries, level, &excluded).into_iter().enumerate() {
+    for (n, group) in groups.into_iter().enumerate() {
         let mut members: Vec<Item> = group.into_iter().filter_map(|k| items[k].take()).collect();
         members.sort_by_key(|i| {
             (std::cmp::Reverse(i.width as u64 * i.height as u64), std::cmp::Reverse(i.size), i.imported_at)
         });
-        let best = hashes[&members[0].id].0 as u64;
+        let best = make_entry(&members[0]);
         for mut m in members {
             m.group = Some(n as u32);
-            m.distance = Some(similar::distance(best, hashes[&m.id].0 as u64));
+            m.similarity = Some(similar::similarity(&best, &make_entry(&m)));
             out.push(m);
         }
     }
     out
 }
 
-/// Live items whose perceptual hash hasn't been computed: (id, unrotated
-/// thumbnail file), so the hash doesn't depend on the orientation.
+/// Live items whose perceptual hash or fine fingerprint hasn't been computed:
+/// (id, unrotated thumbnail file), so the hash doesn't depend on the orientation.
 pub fn missing_phashes(conn: &Connection) -> DbResult<Vec<(String, String)>> {
-    let mut stmt = conn.prepare("SELECT id, thumb FROM items WHERE phash IS NULL AND deleted_at IS NULL AND kind = 'image'")?;
+    let mut stmt = conn.prepare(
+        "SELECT id, thumb FROM items WHERE (phash IS NULL OR pdetail IS NULL) AND deleted_at IS NULL AND kind = 'image'",
+    )?;
     let rows = stmt.query_map([], |r| Ok((r.get(0)?, crate::orient::base_thumb(&r.get::<_, String>(1)?))))?;
     rows.collect()
 }
 
-pub fn set_phashes(conn: &mut Connection, hashes: &[(String, (u64, u32))]) -> DbResult<()> {
+pub fn set_phashes(conn: &mut Connection, hashes: &[(String, similar::Fingerprint)]) -> DbResult<()> {
     let tx = conn.transaction()?;
     {
-        let mut stmt = tx.prepare("UPDATE items SET phash = ?2, pcolor = ?3 WHERE id = ?1")?;
-        for (id, (h, c)) in hashes {
-            stmt.execute(params![id, *h as i64, c])?;
+        let mut stmt = tx.prepare("UPDATE items SET phash = ?2, pcolor = ?3, pdetail = ?4 WHERE id = ?1")?;
+        for (id, fp) in hashes {
+            stmt.execute(params![id, fp.hash as i64, fp.color, fp.detail.as_slice()])?;
         }
     }
     tx.commit()
@@ -1253,10 +1271,10 @@ pub fn item_by_hash(conn: &Connection, hash: &str) -> DbResult<Option<String>> {
 pub fn insert_item(tx: &Transaction, it: &NewItem, imported_at: i64) -> DbResult<()> {
     tx.execute(
         &format!(
-            "INSERT INTO items (id, name, file_name, ext, width, height, size, hash, thumb, imported_at, phash, pcolor, preview, kind,
+            "INSERT INTO items (id, name, file_name, ext, width, height, size, hash, thumb, imported_at, phash, pcolor, pdetail, preview, kind,
                duration_ms, file_created_at, file_modified_at, exif_checked, taken_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, {})",
-            taken_sql(19, 20, 21)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, {})",
+            taken_sql(20, 21, 22)
         ),
         params![
             it.id,
@@ -1269,8 +1287,9 @@ pub fn insert_item(tx: &Transaction, it: &NewItem, imported_at: i64) -> DbResult
             it.hash,
             it.thumb,
             imported_at,
-            it.phash.map(|(h, _)| h as i64),
-            it.phash.map(|(_, c)| c),
+            it.phash.as_ref().map(|f| f.hash as i64),
+            it.phash.as_ref().map(|f| f.color),
+            it.phash.as_ref().map(|f| f.detail.as_slice()),
             it.preview,
             it.kind.as_str(),
             it.duration_ms,
@@ -2754,7 +2773,7 @@ mod tests {
             include_subfolders: false,
             min_rating: 0,
             filter: Filter::default(),
-            similar_level: similar::Level::Standard,
+            similar_level: similar::Level::Exact,
             with_parents: false,
             sort: SortKey::ImportedAt,
             desc: false,
@@ -3093,8 +3112,19 @@ mod tests {
         for (id, at) in [("a", 1), ("b", 2), ("c", 3)] {
             add(&mut conn, id, id, at);
         }
-        let hashes = |ids: &[&str]| -> Vec<(String, (u64, u32))> {
-            ids.iter().map(|i| (i.to_string(), (0x1234u64, 0u32))).collect()
+        let hashes = |ids: &[&str]| -> Vec<(String, similar::Fingerprint)> {
+            ids.iter()
+                .map(|i| {
+                    (
+                        i.to_string(),
+                        similar::Fingerprint {
+                            hash: 0x1234u64,
+                            color: 0u32,
+                            detail: vec![128u8; similar::DETAIL_LEN],
+                        },
+                    )
+                })
+                .collect()
         };
         set_phashes(&mut conn, &hashes(&["a", "b", "c"])).unwrap();
         let groups = |conn: &Connection| query_items(conn, &q(View::Similar)).unwrap().len();

@@ -317,7 +317,7 @@ fn process(
     // The perceptual hash comes from the thumbnail, like the backfill in
     // `compute_missing_phashes`, so old and new items hash the same way.
     let small = img.thumbnail(THUMB_MAX, THUMB_MAX);
-    let phash = (similar::dhash(&small), similar::mean_color(&small));
+    let phash = similar::fingerprint(&small);
     let thumb = match write_thumb(&small, &root.join("thumbs"), &id) {
         Ok(t) => t,
         Err(e) => {
@@ -517,11 +517,11 @@ pub fn compute_missing_phashes(lib: &Mutex<Option<Library>>) -> Result<usize, St
     if missing.is_empty() {
         return Ok(0);
     }
-    let hashes: Vec<(String, (u64, u32))> = missing
+    let hashes: Vec<(String, similar::Fingerprint)> = missing
         .par_iter()
         .filter_map(|(id, thumb)| {
             let img = image::open(root.join("thumbs").join(thumb)).ok()?;
-            Some((id.clone(), (similar::dhash(&img), similar::mean_color(&img))))
+            Some((id.clone(), similar::fingerprint(&img)))
         })
         .collect();
     let mut guard = lib.lock().unwrap();
@@ -792,8 +792,14 @@ mod tests {
         assert_eq!(similar(&lib), expected);
 
         // Items from before the hash existed get it from their thumbnails.
-        lib.lock().unwrap().as_ref().unwrap().conn.execute("UPDATE items SET phash = NULL", []).unwrap();
+        lib.lock().unwrap().as_ref().unwrap().conn.execute("UPDATE items SET phash = NULL, pdetail = NULL", []).unwrap();
         assert!(similar(&lib).is_empty());
+        assert_eq!(compute_missing_phashes(&lib).unwrap(), 3);
+        assert_eq!(compute_missing_phashes(&lib).unwrap(), 0);
+        assert_eq!(similar(&lib), expected);
+
+        // Items that have an older phash without pdetail also get backfilled.
+        lib.lock().unwrap().as_ref().unwrap().conn.execute("UPDATE items SET pdetail = NULL", []).unwrap();
         assert_eq!(compute_missing_phashes(&lib).unwrap(), 3);
         assert_eq!(compute_missing_phashes(&lib).unwrap(), 0);
         assert_eq!(similar(&lib), expected);

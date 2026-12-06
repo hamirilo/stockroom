@@ -178,8 +178,8 @@ export interface Item {
   thumbAspect?: number | null;
   /** Similar view only: items with the same number look alike. Best copy first. */
   group?: number;
-  /** Similar view only: differing hash bits (of 64) from the group's best copy. */
-  distance?: number;
+  /** Similar view only: similarity percentage (0..=100) against the group's best copy. */
+  similarity?: number;
 }
 
 /** "29.97 fps": the rate with up to two decimals. */
@@ -290,8 +290,8 @@ export interface SmartFolder {
   color: string | null;
 }
 
-/** How alike images must be to count as duplicates: strict, standard, loose. */
-export type SimilarLevel = "strict" | "standard" | "loose";
+/** How alike images must be to count as duplicates: exact (100%), close (98%+), similar (95%+). */
+export type SimilarLevel = "exact" | "close" | "similar";
 
 /** Where a video's own thumbnail comes from (videos/thumb.rs `Source`). */
 export type VideoThumbSource =

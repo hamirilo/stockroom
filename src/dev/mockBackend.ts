@@ -190,23 +190,29 @@ const pairsOf = (ids: string[]) => ids.flatMap((x, k) => ids.slice(k + 1).map((y
 /** Mock stand-in for the perceptual hash: same colours and shape = look-alike. */
 function similar(r: MockItem[], level: SimilarLevel): MockItem[] {
   const key = (i: MockItem) =>
-    level === "loose"
+    level === "similar"
       ? `${Math.round(i.hue / 20)}|${(i.width / i.height).toFixed(1)}`
       : `${i.hue}|${(i.width / i.height).toFixed(2)}`;
   const groups = new Map<string, MockItem[]>();
   r.forEach((i) => groups.set(key(i), [...(groups.get(key(i)) ?? []), i]));
+  const minSim = level === "exact" ? 100 : level === "close" ? 98 : 95;
   return [...groups.values()]
     .map((g) =>
       [...g].sort((a, b) => b.width * b.height - a.width * a.height || b.size - a.size),
     )
-    // Strict: only copies that are barely smaller than the best one.
-    .map((g) => (level === "strict" ? g.filter((i) => i.width >= g[0].width / 2.2) : g))
+    .map((g) => {
+      const best = g[0];
+      return g
+        .map((i) => ({
+          item: i,
+          similarity: i === best ? 100 : Math.max(95, 100 - Math.round(Math.log2(best.width / i.width) * 2)),
+        }))
+        .filter((x) => x.similarity >= minSim);
+    })
     .filter((g) => g.length > 1)
     // Simplified: a group disappears once every pair in it was dismissed.
-    .filter((g) => !pairsOf(g.map((i) => i.id)).every((p) => dismissed.has(p)))
-    .flatMap((g, n) =>
-      g.map((i) => ({ ...i, group: n, distance: Math.round(Math.log2(g[0].width / i.width) * 4) })),
-    );
+    .filter((g) => !pairsOf(g.map((x) => x.item.id)).every((p) => dismissed.has(p)))
+    .flatMap((g, n) => g.map(({ item, similarity }) => ({ ...item, group: n, similarity })));
 }
 
 /** A video's thumbnail: a frame (a gradient here) with the play mark. */
@@ -486,7 +492,7 @@ function queryRows(q: ItemQuery): Item[] {
               ? photoDate(view(i))
               : i.importedAt;
   r = [...r].sort((a, b) => pin(a, b) || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (q.desc ? -1 : 1));
-  return (v.kind === "similar" ? similar(r, q.similarLevel ?? "standard") : r).map(view);
+  return (v.kind === "similar" ? similar(r, q.similarLevel ?? "exact") : r).map(view);
 }
 
 function removeFolder(fid: string) {
