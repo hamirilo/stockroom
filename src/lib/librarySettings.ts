@@ -8,6 +8,7 @@
 // `lastMode` is no longer written.
 import { KINDS, type ItemKind } from "./api";
 import { LIMITED_KINDS } from "./limits";
+import { parseSavedPrefs, VIEW_PREFIX, type SavedPrefs } from "./viewPrefs";
 
 export interface LibrarySettings {
   /** Kinds the library is used for, in the order of `KINDS`; never empty. Stored as `modes`. */
@@ -20,12 +21,24 @@ export interface LibrarySettings {
   links: boolean;
   /** What putting a parent in the trash does to its children (docs/LINKS.md): "with" = they go along. */
   linksTrash: "with" | "keep";
+  /**
+   * 表示ごとに覚えた並び順・グループ・レイアウト（docs/VIEW_PREFS.md）。キーは `viewKey`
+   * （"all"、"folder:<id>" …）。Stored as `view:<key>`, one row each.
+   */
+  views: Record<string, SavedPrefs>;
 }
 
 /** Every kind this build handles (src/lib/limits.ts). */
 const ALL_KINDS = KINDS.map((k) => k.kind).filter((k) => !LIMITED_KINDS || LIMITED_KINDS.includes(k));
 
-export const DEFAULT_LIBRARY_SETTINGS: LibrarySettings = { kinds: ALL_KINDS, hidden: [], sidebarOwn: false, links: false, linksTrash: "with" };
+export const DEFAULT_LIBRARY_SETTINGS: LibrarySettings = {
+  kinds: ALL_KINDS,
+  hidden: [],
+  sidebarOwn: false,
+  links: false,
+  linksTrash: "with",
+  views: {},
+};
 
 /** Sidebar entries that can be hidden. "すべて" and "ゴミ箱" always stay. */
 export const SIDEBAR_ENTRIES: { id: string; label: string }[] = [
@@ -59,12 +72,19 @@ export function parseLibrarySettings(raw: Record<string, unknown>): LibrarySetti
   const hidden = from ? entries(raw[from]) : [];
   // Libraries that hid something before the app's sidebar existed keep it as their own.
   const sidebarOwn = raw.sidebar === "own" || (raw.sidebar === undefined && hidden.length > 0);
+  const views: Record<string, SavedPrefs> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!key.startsWith(VIEW_PREFIX)) continue;
+    const prefs = parseSavedPrefs(value);
+    if (Object.keys(prefs).length) views[key.slice(VIEW_PREFIX.length)] = prefs;
+  }
   return {
     kinds: kinds.length ? kinds : ALL_KINDS,
     hidden,
     sidebarOwn,
     links: raw.links === true,
     linksTrash: raw.linksTrash === "keep" ? "keep" : "with",
+    views,
   };
 }
 

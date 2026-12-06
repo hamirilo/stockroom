@@ -60,6 +60,7 @@ bun run test           # Rust のユニットテスト + 型チェック
 | [MCP.md](docs/MCP.md) | Claude との連携 |
 | [FROM_APPS.md](docs/FROM_APPS.md) | ほかのアプリ（Feedability）から受け取る（やめた。経緯） |
 | [SETTINGS.md](docs/SETTINGS.md) | 設定画面とライブラリごとの設定 |
+| [VIEW_PREFS.md](docs/VIEW_PREFS.md) | 表示（フォルダ・タグ・「すべて」など）ごとに覚える並び順・グループ・レイアウトと、既定の見せ方 |
 | [MENUS.md](docs/MENUS.md) | メニューの構成 |
 | [UI.md](docs/UI.md) | 画面の原則（表示を切り替えても操作の位置を不必要に変えない） |
 | [NOTIFICATIONS.md](docs/NOTIFICATIONS.md) | 知らせ方（その場・HUD・トースト・OS の通知・ダイアログの使い分け、トーストの秒数） |

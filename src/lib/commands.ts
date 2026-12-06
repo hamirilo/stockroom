@@ -9,6 +9,7 @@
  */
 import { appearanceLabel, nextAppearance, parseAppearance } from "./appearance";
 import { OFF_COMMANDS } from "./limits";
+import { viewKey } from "./viewPrefs";
 import {
   Copy,
   FlipHorizontal2,
@@ -97,6 +98,16 @@ export interface Command {
 }
 
 const sel = (s: S) => [...s.selected];
+/** 開いている表示に並び順・グループ・レイアウトを覚えている。 */
+const hasViewPrefs = (s: S) => {
+  const key = viewKey(s.view);
+  return !!key && !!s.librarySettings.views[key];
+};
+/** 開いている表示の見せ方が既定値と同じ（手動の並びは既定にできないので同じとみなす）。 */
+const sameAsDefault = (s: S) => {
+  const d = s.defaultPrefs;
+  return (s.sort === "manual" || (s.sort === d.sort && s.desc === d.desc)) && s.groupBy === d.groupBy && s.layout === d.layout;
+};
 /** A text field has the focus (keys there are for typing). */
 const typing = () => !!(document.activeElement as HTMLElement | null)?.closest?.("input, textarea, [contenteditable]");
 const any = (s: S) => s.selected.size > 0;
@@ -284,6 +295,20 @@ const ALL_COMMANDS: Command[] = [
     title: "縮小",
     keys: ["Mod+-"],
     run: (s) => zoom(s, -1),
+  },
+  // 表示ごとの並び順・グループ・レイアウト（docs/VIEW_PREFS.md）。
+  {
+    id: "view.resetPrefs",
+    title: "この表示を既定の見せ方に戻す",
+    // 覚えたものがあるときだけ（シェルフは覚えない）。
+    enabled: (s) => hasViewPrefs(s),
+    run: (s) => s.resetViewPrefs(),
+  },
+  {
+    id: "view.makeDefault",
+    title: "今の見せ方を既定にする",
+    enabled: (s) => !sameAsDefault(s),
+    run: (s) => s.makeViewPrefsDefault(),
   },
   {
     id: "view.subfolders",

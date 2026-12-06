@@ -196,6 +196,38 @@ function SortControl() {
 }
 
 /**
+ * 表示ごとの見せ方（docs/VIEW_PREFS.md）：この表示の記憶を消して既定に戻す／今の見せ方を既定にする。
+ * 使えないときも無効表示で残す（docs/UI.md）。
+ */
+function DefaultControl() {
+  const reset = command("view.resetPrefs");
+  const make = command("view.makeDefault");
+  const canReset = useStore((s) => reset.enabled?.(s) ?? true);
+  const canMake = useStore((s) => make.enabled?.(s) ?? true);
+  const button = "flex flex-1 items-center justify-center rounded-md border border-edge px-2 whitespace-nowrap enabled:hover:bg-hover disabled:off";
+  return (
+    <div className="flex h-7 w-full items-stretch gap-1">
+      <button
+        className={button}
+        disabled={!canReset}
+        title={canReset ? reset.title : "この表示は既定の見せ方で開いています"}
+        onClick={() => reset.run(useStore.getState())}
+      >
+        既定に戻す
+      </button>
+      <button
+        className={button}
+        disabled={!canMake}
+        title={canMake ? make.title : "今の見せ方は既定と同じです"}
+        onClick={() => make.run(useStore.getState())}
+      >
+        既定にする
+      </button>
+    </div>
+  );
+}
+
+/**
  * Opens every linked parent's children under it, or closes them all (docs/LINKS.md).
  * `none`: nothing in the list is linked.
  */
@@ -274,6 +306,9 @@ export function ViewPopover() {
           />
         </Row>
       )}
+      <Row label="既定" title="並び順・グループ・レイアウトは表示ごとに覚えます。覚えていない表示は既定の見せ方で開きます">
+        <DefaultControl />
+      </Row>
       <div className={rule} />
       <div className={heading}>サムネイルの下に表示</div>
       <div className="grid grid-cols-2 px-1 pb-1">
