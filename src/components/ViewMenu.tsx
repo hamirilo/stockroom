@@ -53,7 +53,12 @@ const INFO: { key: keyof ShowInfo; label: string }[] = [
   { key: "meta", label: "形式・容量" },
 ];
 
-/** A toolbar button with a dropdown that closes on Escape or a click elsewhere. */
+/**
+ * A toolbar button with a dropdown that closes on Escape, a click elsewhere,
+ * or focus moving elsewhere (Tab, ⌘F to the search field…).
+ * Listened for in the capture phase: parts of the list stop pointerdown
+ * from bubbling, and a click there must close it too.
+ */
 export function Dropdown({
   button,
   title,
@@ -72,12 +77,14 @@ export function Dropdown({
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const away = (e: Event) => !ref.current?.contains(e.target as Node) && setOpen(false);
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("pointerdown", away);
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("focusin", away, true);
     window.addEventListener("keydown", esc);
     return () => {
-      window.removeEventListener("pointerdown", away);
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("focusin", away, true);
       window.removeEventListener("keydown", esc);
     };
   }, [open]);
@@ -245,7 +252,7 @@ function useParents() {
 /**
  * "表示": how the list looks, in one popover (docs/NAVIGATION.md「表示のポップオーバー」).
  * It stays open while things are picked, so several can be changed in a row;
- * a click elsewhere or Esc closes it. The rows are always the same (what
+ * a click elsewhere, focus moving elsewhere or Esc closes it. The rows are always the same (what
  * can't be used is greyed out), except 紐づけ, there only for a library that
  * uses links.
  */

@@ -528,9 +528,12 @@ export async function makeParent(id: string) {
   undoLinks("親にする", was, `「${item.name}」を親にしました（${was.length - 1} 件が子になりました）`);
 }
 
-/** Picks the selected child as the adopted one of its parent's children, or takes the pick back (docs/LINKS.md). */
-export async function toggleAdopted(id: string) {
-  const item = st().rawItems.find((i) => i.id === id);
+/**
+ * Picks the selected child as the adopted one of its parent's children, or takes the pick back (docs/LINKS.md).
+ * `known`: the child, when the caller has it and it may not be in the list (the details panel's family).
+ */
+export async function toggleAdopted(id: string, known?: Item) {
+  const item = st().rawItems.find((i) => i.id === id) ?? known;
   if (!item?.parentId) return;
   const on = !item.adopted;
   await st().run(() => api.setAdopted(id, on));
@@ -545,9 +548,12 @@ export function linkedIn(ids: string[]): string[] {
     .map((i) => i.id);
 }
 
-/** Takes children out of their parents; they stay in the parent's folder as plain items. */
-export async function unlinkItems(ids: string[]) {
-  ids = linkedIn(ids);
+/**
+ * Takes children out of their parents; they stay in the parent's folder as plain items.
+ * `children`: `ids` are children already (the details panel's family, maybe not in the list).
+ */
+export async function unlinkItems(ids: string[], children = false) {
+  if (!children) ids = linkedIn(ids);
   if (!ids.length) return;
   let was: LinkPlacement[] = [];
   if (!(await st().run(async () => void (was = await api.unlinkItems(ids))))) return;

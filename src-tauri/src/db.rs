@@ -2372,6 +2372,25 @@ pub fn restore_links(conn: &Connection, placements: &[Placement]) -> DbResult<()
     Ok(())
 }
 
+/// The family of `id` for the details panel (docs/LINKS.md「詳細パネル」): its parent
+/// (none when it isn't a child, or the parent is in the trash) and its live children,
+/// whatever the list on screen is filtered to.
+pub fn item_family(conn: &Connection, id: &str) -> DbResult<(Option<Item>, Vec<Item>)> {
+    let parent_id: Option<String> = conn
+        .query_row("SELECT parent_id FROM items WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?
+        .flatten();
+    let parent = match parent_id {
+        Some(p) => get_items(conn, &[p])?.into_iter().find(|i| i.deleted_at.is_none()),
+        None => None,
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {ITEM_COLS} FROM items WHERE parent_id = ?1 AND deleted_at IS NULL AND {NOT_FONT} ORDER BY items.name COLLATE NOCASE"
+    ))?;
+    let children = stmt.query_map([id], row_to_item)?.collect::<DbResult<Vec<_>>>()?;
+    Ok((parent, children))
+}
+
 /// How many links there are (children, trash included).
 pub fn count_links(conn: &Connection) -> DbResult<i64> {
     conn.query_row("SELECT COUNT(*) FROM items WHERE parent_id IS NOT NULL", [], |r| r.get(0))
@@ -2766,6 +2785,34 @@ mod tests {
         assert!(!links_enabled(&conn).unwrap());
         links_on(&conn);
         assert!(links_enabled(&conn).unwrap());
+    }
+
+    #[test]
+    fn item_family_gives_parent_and_live_children() {
+        let mut conn = mem();
+        links_on(&conn);
+        for (id, at) in [("v", 1), ("b", 2), ("a", 3), ("x", 4)] {
+            add(&mut conn, id, id, at);
+        }
+        link_items(&conn, "v", &s(&["b", "a"])).unwrap();
+        let ids = |items: &[Item]| items.iter().map(|i| i.id.clone()).collect::<Vec<_>>();
+
+        // A parent: no parent, its children by name.
+        let (parent, children) = item_family(&conn, "v").unwrap();
+        assert!(parent.is_none());
+        assert_eq!(ids(&children), s(&["a", "b"]));
+        // A child: its parent, no children.
+        let (parent, children) = item_family(&conn, "a").unwrap();
+        assert_eq!(parent.map(|p| p.id), Some("v".into()));
+        assert!(children.is_empty());
+        // Not linked.
+        let (parent, children) = item_family(&conn, "x").unwrap();
+        assert!(parent.is_none() && children.is_empty());
+        // A child in the trash is left out; a parent in the trash isn't given.
+        trash_items(&conn, &s(&["b"])).unwrap();
+        assert_eq!(ids(&item_family(&conn, "v").unwrap().1), s(&["a"]));
+        trash_items(&conn, &s(&["v"])).unwrap();
+        assert!(item_family(&conn, "a").unwrap().0.is_none());
     }
 
     #[test]

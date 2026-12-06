@@ -40,7 +40,7 @@ import { useStore } from "../store";
 import { composing } from "../lib/ime";
 import { useMenu, type MenuItem } from "./ContextMenu";
 import { showItemMenu } from "./Grid";
-import { LinksField } from "./LinksField";
+import { LinksField, LinksOffNote, LinksTree } from "./LinksField";
 import { RatingStars } from "./RatingStars";
 
 function folderPath(folders: Folder[], id: string): string {
@@ -298,12 +298,13 @@ const addedLabel = (t: number) =>
  * 小さな見出し（タグ・フォルダ・メモ・紐づけ・ファイル情報）。折りたたまず、いつも中身を出す
  * （docs/UI.md「詳細パネル（情報タブ）の並び」）。
  */
-function Heading({ icon, title, count }: { icon?: React.ReactNode; title: string; count?: number }) {
+function Heading({ icon, title, count, aside }: { icon?: React.ReactNode; title: string; count?: number; aside?: React.ReactNode }) {
   return (
     <div className="mt-5 mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-semibold tracking-wide text-dim">
       {icon}
       {title}
       {count !== undefined && <span className="font-normal tabular-nums">{count}</span>}
+      {aside}
     </div>
   );
 }
@@ -571,6 +572,7 @@ export function Inspector() {
   const rev = useStore((s) => s.rev);
   const run = useStore((s) => s.run);
   const isTrash = useStore((s) => s.view.kind === "trash");
+  const links = useStore((s) => s.librarySettings.links);
   const noun = useStore(listNoun);
   const [info, setInfo] = useState<SelectionInfo>({ tags: [], folders: [] });
 
@@ -813,10 +815,13 @@ export function Inspector() {
       {/* ゴミ箱の中では出さない。 */}
       {!isTrash && (
         <>
-          <Heading icon={<LinkIcon size={12} />} title="紐づけ" />
-          <div className="px-1">
-            <LinksField ids={ids} single={single} />
-          </div>
+          {/* 無効のライブラリでは見出しの 1 行だけ（docs/LINKS.md「詳細パネル」）。 */}
+          <Heading icon={<LinkIcon size={12} />} title="紐づけ" aside={links ? <LinksTree single={single} /> : <LinksOffNote />} />
+          {links && (
+            <div className="px-1">
+              <LinksField ids={ids} single={single} />
+            </div>
+          )}
         </>
       )}
 

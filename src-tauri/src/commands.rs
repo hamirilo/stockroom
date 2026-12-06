@@ -541,6 +541,17 @@ fn thumb_aspect(item: &Item, thumb: &std::path::Path) -> Option<f64> {
     (w > 0 && h > 0).then(|| f64::from(w) / f64::from(h))
 }
 
+fn item_view(root: &std::path::Path, item: Item) -> ItemView {
+    ItemView {
+        file_path: crate::library::file_path(root, &item).display().to_string(),
+        thumb_aspect: thumb_aspect(&item, &crate::library::thumb_path(root, &item)),
+        thumb_path: crate::library::thumb_path(root, &item).display().to_string(),
+        display_path: crate::library::display_path(root, &item).display().to_string(),
+        own_thumb: crate::videos::thumb::is_custom(&item.thumb),
+        item,
+    }
+}
+
 /// Off the main thread, and the similar view's grouping (slow on a large
 /// library) after letting go of the library, so neither freezes the window.
 #[tauri::command]
@@ -548,18 +559,7 @@ pub async fn query_items(app: AppHandle, query: ItemQuery) -> CmdResult<Vec<Item
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let (root, rows) = with_lib(&state, |lib| Ok((lib.root.clone(), db::query_rows(&lib.conn, &query).map_err(err)?)))?;
-        Ok(rows
-            .finish()
-            .into_iter()
-            .map(|item| ItemView {
-                file_path: crate::library::file_path(&root, &item).display().to_string(),
-                thumb_aspect: thumb_aspect(&item, &crate::library::thumb_path(&root, &item)),
-                thumb_path: crate::library::thumb_path(&root, &item).display().to_string(),
-                display_path: crate::library::display_path(&root, &item).display().to_string(),
-                own_thumb: crate::videos::thumb::is_custom(&item.thumb),
-                item,
-            })
-            .collect())
+        Ok(rows.finish().into_iter().map(|item| item_view(&root, item)).collect())
     })
     .await
     .map_err(err)?
@@ -1747,6 +1747,24 @@ pub fn restore_links(state: State<AppState>, placements: Vec<db::Placement>) -> 
 #[tauri::command]
 pub fn set_adopted(state: State<AppState>, id: String, on: bool) -> CmdResult<()> {
     with_lib(&state, |lib| db::set_adopted(&lib.conn, &id, on).map_err(err))
+}
+
+/// The parent and children of one item, for the details panel (docs/LINKS.md「詳細パネル」).
+#[derive(Serialize)]
+pub struct Family {
+    parent: Option<ItemView>,
+    children: Vec<ItemView>,
+}
+
+#[tauri::command]
+pub fn item_family(state: State<AppState>, id: String) -> CmdResult<Family> {
+    with_lib(&state, |lib| {
+        let (parent, children) = db::item_family(&lib.conn, &id).map_err(err)?;
+        Ok(Family {
+            parent: parent.map(|p| item_view(&lib.root, p)),
+            children: children.into_iter().map(|c| item_view(&lib.root, c)).collect(),
+        })
+    })
 }
 
 /// How many links the library has (the confirmation for turning links off).
