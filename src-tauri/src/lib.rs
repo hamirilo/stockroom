@@ -239,6 +239,7 @@ pub fn run() {
             reset_video_thumb,
             restore_links,
             count_links,
+            item_family,
             set_links_enabled,
             set_adopted,
             remove_from_folder,

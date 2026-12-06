@@ -38,6 +38,7 @@ import { ShareSettings } from "./ShareDialog";
 import { WatchSettings } from "./WatchSettings";
 import { RadioRows, Row, RowButton, Section, SettingsFrame, type SettingsGroup } from "./SettingsFrame";
 import { UpdateSection } from "./UpdateSection";
+import { LinksAbout } from "./LinksAbout";
 
 export const SETTINGS_KEY = isMac ? "⌘," : "Ctrl+,";
 
@@ -440,7 +441,11 @@ function LibraryKindsPage() {
   );
 }
 
-/** Parent-child links (docs/LINKS.md). */
+/**
+ * Parent-child links (docs/LINKS.md「説明ページ」). Off: this page explains them
+ * first and turns them on from its button. On: the settings, the explanation
+ * folded below them.
+ */
 function LibraryLinksPage() {
   const library = useStore((s) => s.library);
   const links = useStore((s) => s.librarySettings.links);
@@ -448,33 +453,53 @@ function LibraryLinksPage() {
   const setLinksTrash = useStore((s) => s.setLinksTrash);
   if (!library) return <p className="mt-8 text-center text-dim">ライブラリを開いていません</p>;
 
+  if (!links) {
+    return (
+      <div>
+        <h2 className="text-[13px] font-semibold">親子の紐づけ</h2>
+        <p className="mt-0.5 mb-4 text-xs text-dim">このライブラリでは使っていません。使い始める前に、どう動くかを確かめてください</p>
+        <LinksAbout />
+        <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+          <button
+            className="h-8 rounded-md bg-accent-fill px-3 text-xs font-medium text-white hover:brightness-110"
+            onClick={() => void setLinks(true)}
+          >
+            親子の紐づけを使う
+          </button>
+          <span className="text-xs text-dim">このライブラリだけで使えるようになります。あとから、このページでやめられます</span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div>
-      <Section
-        title="親子の紐づけ"
-        sub="1 つのファイルに別のファイルを紐づけます（例：動画に、サムネイル案の画像）。紐づけた項目は親のフォルダに入り、一覧では親の下にまとまります"
-      >
+      <Section title="親子の紐づけ" sub="1 つのファイルに別のファイルを紐づけます（例：動画に、サムネイル案の画像）">
         <Check
           checked={links}
           onChange={(v) => void setLinks(v)}
-          hint="無効にすると、すべての紐づけを外します（項目は残り、いまのフォルダにあるままふつうの項目に戻ります）"
+          hint="外すと、すべての紐づけを外します（項目は残り、いまのフォルダにあるままふつうの項目に戻ります）"
         >
           親子の紐づけを使う
         </Check>
       </Section>
-      {links && (
-        <Section title="親をゴミ箱に入れたとき">
-          <RadioRows
-            name="linksTrash"
-            value={linksTrash}
-            options={[
-              { value: "with", label: "子も一緒にゴミ箱へ", hint: "復元も一緒です" },
-              { value: "keep", label: "子は残す", hint: "子はふつうの項目に戻り、親のフォルダに残ります（元に戻すと紐づけも戻ります）" },
-            ]}
-            onChange={setLinksTrash}
-          />
-        </Section>
-      )}
+      <Section title="親をゴミ箱に入れたとき">
+        <RadioRows
+          name="linksTrash"
+          value={linksTrash}
+          options={[
+            { value: "with", label: "子も一緒にゴミ箱へ", hint: "復元も一緒です" },
+            { value: "keep", label: "子は残す", hint: "子はふつうの項目に戻り、親のフォルダに残ります（元に戻すと紐づけも戻ります）" },
+          ]}
+          onChange={setLinksTrash}
+        />
+      </Section>
+      <details className="mt-6">
+        <summary className="cursor-default text-[13px] font-semibold select-none marker:text-dim">親子の紐づけとは</summary>
+        <div className="mt-3">
+          <LinksAbout />
+        </div>
+      </details>
     </div>
   );
 }

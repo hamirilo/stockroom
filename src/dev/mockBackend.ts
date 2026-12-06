@@ -1090,6 +1090,14 @@ function handle(cmd: string, a: any): unknown {
       c.adopted = a.on;
       return;
     }
+    case "item_family": {
+      const it = items.find((i) => i.id === a.id);
+      const parent = it?.parentId ? items.find((i) => i.id === it.parentId && i.deletedAt === null) : undefined;
+      const children = live()
+        .filter((i) => i.parentId === a.id)
+        .sort((x, y) => x.name.localeCompare(y.name));
+      return { parent: parent ? view(parent) : null, children: children.map(view) };
+    }
     case "count_links":
       return items.filter((i) => i.parentId).length;
     case "set_links_enabled": {
@@ -1162,6 +1170,17 @@ function handle(cmd: string, a: any): unknown {
     case "plugin:dialog|ask":
     case "plugin:dialog|confirm":
       return window.confirm(a.message);
+    // `ask` / `message` with their own labels: the plugin compares the answer with the OK label.
+    case "plugin:dialog|message": {
+      const b = a.buttons as { OkCancelCustom?: [string, string]; OkCustom?: string } | string | undefined;
+      const [ok, cancel] =
+        typeof b === "object"
+          ? (b.OkCancelCustom ?? [b.OkCustom ?? "Ok", "Cancel"])
+          : b === "YesNo"
+            ? ["Yes", "No"]
+            : ["Ok", "Cancel"];
+      return window.confirm(a.message) ? ok : cancel;
+    }
     case "plugin:dialog|open":
       // Lets a 受け取りフォルダ be added; other picks are cancelled.
       return a.options?.title === "受け取りフォルダを選択" ? `/Users/mock/Desktop/スクリーンショット${watchFolders.length || ""}` : null;

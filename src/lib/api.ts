@@ -685,6 +685,8 @@ export const api = {
   /** Makes the child `id` the parent of its family (its parent and the other children go under it). */
   makeParent: (id: string) => invoke<LinkPlacement[]>("make_parent", { id }),
   countLinks: () => invoke<number>("count_links"),
+  /** An item's parent (null: not a child, or the parent is in the trash) and live children, whatever the list shows. */
+  itemFamily: (id: string) => invoke<{ parent: Item | null; children: Item[] }>("item_family", { id }),
   /** Picks a child as the adopted one of its parent's children (or takes the pick back). */
   setAdopted: (id: string, on: boolean) => invoke<void>("set_adopted", { id, on }),
   /** Off removes every link; resolves to how many. */
