@@ -201,10 +201,13 @@ function VideoCodecRows({ item }: { item: Item }) {
 }
 
 /**
- * 画像のカメラ・撮影設定・位置（EXIF）。パネルを開いたときにファイルから読む。
- * 読み終わるまでと、値の無い行は出さない（docs/EXIF.md）。
+ * 節「撮影情報」：撮影日と、カメラ・レンズ・撮影設定・位置（EXIF）。画像 1 件のときだけ。
+ * カメラなどはパネルを開いたときにファイルから読む。読み終わるまでと、値の無い行は出さない。
+ * どれも無ければ（EXIF の無い素材）節ごと出さない（docs/EXIF.md）。
+ * パネルのいちばん下に置くので、読み終えて行が増えても上の節は動かない（docs/UI.md）。
  */
-function ExifRows({ id }: { id: string }) {
+function ShootingInfo({ item }: { item: Item }) {
+  const id = item.id;
   const [exif, setExif] = useState<ExifDetails | null>(null);
   useEffect(() => {
     let current = true;
@@ -217,46 +220,56 @@ function ExifRows({ id }: { id: string }) {
       current = false;
     };
   }, [id]);
-  if (!exif) return null;
-  const settings = exposureSettings(exif);
-  const { latitude: lat, longitude: lon } = exif;
+  const settings = exif && exposureSettings(exif);
+  const place =
+    exif?.latitude != null && exif.longitude != null ? { lat: exif.latitude, lon: exif.longitude } : null;
+  if (item.takenAt == null && !exif?.camera && !exif?.lens && !settings && !place) return null;
   return (
     <>
-      {exif.camera && (
-        <>
-          <dt className="text-dim">カメラ</dt>
-          <dd className="break-words">{exif.camera}</dd>
-        </>
-      )}
-      {exif.lens && (
-        <>
-          <dt className="text-dim">レンズ</dt>
-          <dd className="break-words">{exif.lens}</dd>
-        </>
-      )}
-      {settings && (
-        <>
-          <dt className="text-dim">撮影設定</dt>
-          <dd className="tabular-nums">{settings}</dd>
-        </>
-      )}
-      {lat != null && lon != null && (
-        <>
-          <dt className="text-dim">位置</dt>
-          <dd className="flex min-w-0 flex-wrap items-baseline gap-x-2 tabular-nums">
-            <span className="select-text">
-              {lat.toFixed(5)}, {lon.toFixed(5)}
-            </span>
-            <button
-              className="text-accent hover:underline"
-              title="OpenStreetMap を既定のブラウザで開く"
-              onClick={() => openUrl(mapUrl(lat, lon)).catch((e) => useStore.getState().toast(String(e), true))}
-            >
-              地図で開く
-            </button>
-          </dd>
-        </>
-      )}
+      <Heading title="撮影情報" />
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-1 text-xs">
+        {item.takenAt != null && (
+          <>
+            <dt className="text-dim">撮影日</dt>
+            <dd className="tabular-nums">{addedLabel(item.takenAt)}</dd>
+          </>
+        )}
+        {exif?.camera && (
+          <>
+            <dt className="text-dim">カメラ</dt>
+            <dd className="break-words">{exif.camera}</dd>
+          </>
+        )}
+        {exif?.lens && (
+          <>
+            <dt className="text-dim">レンズ</dt>
+            <dd className="break-words">{exif.lens}</dd>
+          </>
+        )}
+        {settings && (
+          <>
+            <dt className="text-dim">撮影設定</dt>
+            <dd className="tabular-nums">{settings}</dd>
+          </>
+        )}
+        {place && (
+          <>
+            <dt className="text-dim">位置</dt>
+            <dd className="flex min-w-0 flex-wrap items-baseline gap-x-2 tabular-nums">
+              <span className="select-text">
+                {place.lat.toFixed(5)}, {place.lon.toFixed(5)}
+              </span>
+              <button
+                className="text-accent hover:underline"
+                title="OpenStreetMap を既定のブラウザで開く"
+                onClick={() => openUrl(mapUrl(place.lat, place.lon)).catch((e) => useStore.getState().toast(String(e), true))}
+              >
+                地図で開く
+              </button>
+            </dd>
+          </>
+        )}
+      </dl>
     </>
   );
 }
@@ -836,23 +849,16 @@ export function Inspector() {
               </>
             )}
             {single.kind === "video" && <VideoCodecRows item={single} />}
-            {single.kind === "image" && <ExifRows id={single.id} />}
-            {/* いつの写真か：撮影日 → 元ファイルの作成日・更新日 → 追加日。無いものは出さない（docs/EXIF.md）。 */}
-            {single.takenAt != null && (
-              <>
-                <dt className="text-dim">撮影日</dt>
-                <dd className="tabular-nums">{addedLabel(single.takenAt)}</dd>
-              </>
-            )}
+            {/* 元のファイルの作成日・更新日（無いものは出さない）→ 追加日。撮影日は節「撮影情報」（docs/EXIF.md）。 */}
             {single.fileCreatedAt != null && (
               <>
-                <dt className="text-dim" title="取り込んだ元のファイルの作成日">作成日</dt>
+                <dt className="text-dim">作成日</dt>
                 <dd className="tabular-nums">{addedLabel(single.fileCreatedAt)}</dd>
               </>
             )}
             {single.fileModifiedAt != null && (
               <>
-                <dt className="text-dim" title="取り込んだ元のファイルの更新日">更新日</dt>
+                <dt className="text-dim">更新日</dt>
                 <dd className="tabular-nums">{addedLabel(single.fileModifiedAt)}</dd>
               </>
             )}
@@ -870,6 +876,9 @@ export function Inspector() {
           </>
         )}
       </dl>
+
+      {/* 画像 1 件：撮影日・カメラなど。ファイル情報とは分け、いちばん下に置く（docs/EXIF.md）。 */}
+      {single?.kind === "image" && <ShootingInfo item={single} />}
     </div>
   );
 }

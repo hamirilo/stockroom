@@ -34,6 +34,16 @@ import {
 } from "./lib/librarySettings";
 import { applyAppearance, parseAppearance } from "./lib/appearance";
 import { groupItems, similarSections, type GroupBy, type Links, type Section } from "./lib/grouping";
+import {
+  asDefaults,
+  parseSavedPrefs,
+  resolvePrefs,
+  viewKey,
+  VIEW_PREFIX,
+  type Layout,
+  type SavedPrefs,
+  type ViewPrefs,
+} from "./lib/viewPrefs";
 import { warn } from "./lib/log";
 import { notifyIfAway } from "./lib/osNotify";
 
@@ -84,16 +94,9 @@ export interface DuplicateReview {
   effects: DuplicateEffect[] | null;
 }
 
-export type Layout = "justified" | "grid" | "waterfall" | "list";
-
-/**
- * The layouts, the first being the default (the toolbar's are in ViewMenu.tsx).
- * Images keep their shape; files take a fixed one (layouts.ts `aspect`).
- */
-const LAYOUTS: Layout[] = ["justified", "waterfall", "grid", "list"];
-
-/** The groupings. No 種類 grouping: the sidebar's range narrows to one kind instead (docs/UI.md). */
-const GROUPS: GroupBy[] = ["none", "month", "rating", "tag", "folder"];
+// レイアウト・グループ分け・並び順の種類と、表示ごとの記憶（docs/VIEW_PREFS.md）。
+// 画像は形のまま、ファイルは決まった形で並ぶ（layouts.ts `aspect`）。
+export type { Layout, ViewPrefs } from "./lib/viewPrefs";
 
 /** What the grid shows under each thumbnail. */
 export interface ShowInfo {
@@ -220,6 +223,11 @@ interface State {
   /** The smart folder whose conditions the row is editing; `kinds` = the range picked before (put back after). */
   editingSmart: { id: string; name: string; kinds: ItemKind[] } | null;
   layout: Layout;
+  /**
+   * 表示に覚えた並び順・グループ・レイアウトが無いときの見せ方（アプリ全体、この PC。
+   * docs/VIEW_PREFS.md）。`sort` / `desc` / `groupBy` / `layout` は開いている表示のもの。
+   */
+  defaultPrefs: ViewPrefs;
   showInfo: ShowInfo;
   /** How the list is split into sections (ignored in the similar view). */
   groupBy: GroupBy;
@@ -384,6 +392,12 @@ interface State {
   setLayout: (l: Layout) => void;
   setShowInfo: (patch: Partial<ShowInfo>) => void;
   setGroupBy: (g: GroupBy) => void;
+  /** 開いている表示に覚えた並び順・グループ・レイアウトを消し、既定値に戻す。 */
+  resetViewPrefs: () => void;
+  /** 開いている表示の並び順・グループ・レイアウトを既定値にする（この表示の記憶は消す）。 */
+  makeViewPrefsDefault: () => void;
+  /** 既定値を変える（設定画面）。記憶の無い表示はすぐ従う。 */
+  setDefaultPrefs: (patch: Partial<ViewPrefs>) => void;
   toggleViewerInfo: () => void;
   toggleViewerStrip: () => void;
   toggleViewerBare: () => void;
@@ -493,21 +507,38 @@ const loadJson = (key: string): object => {
 };
 
 /**
- * The saved layout and grouping (`layout:stock` / `groupBy:stock`, named in
- * versions with a font mode), else what "すべて" had, then the image mode of
- * earlier versions and the keys from before modes.
+ * 既定の見せ方（docs/VIEW_PREFS.md）。レイアウトとグループ分けは表示ごとに覚える前の
+ * 「アプリ全体で 1 つ」のキーをそのまま既定値として読む（`layout:stock` / `groupBy:stock`
+ * はフォントのモードがあった版の名前。無ければ「すべて」、さらに前の画像のモード、モードの前のキー）。
  */
-const LAYOUT_KEYS = ["layout:stock", "layout:all", "layout:image", "layout"];
-const GROUP_KEYS = ["groupBy:stock", "groupBy:all", "groupBy:image", "groupBy"];
-const loadLayout = (): Layout => {
-  const saved = LAYOUT_KEYS.map(load).find((v) => v !== null);
-  return LAYOUTS.find((l) => l === saved) ?? LAYOUTS[0];
+const LAYOUT_STORE = ["layout:stock", "layout:all", "layout:image", "layout"];
+const GROUP_STORE = ["groupBy:stock", "groupBy:all", "groupBy:image", "groupBy"];
+const SORT_STORE = "sort:stock";
+const DESC_STORE = "desc:stock";
+const loadDefaultPrefs = (): ViewPrefs => {
+  const groupBy = GROUP_STORE.map(load).find((v) => v !== null);
+  return asDefaults(
+    parseSavedPrefs({
+      layout: LAYOUT_STORE.map(load).find((v) => v !== null),
+      // "year" was merged into "month" (年月).
+      groupBy: groupBy === "year" ? "month" : groupBy,
+      sort: load(SORT_STORE),
+      desc: { true: true, false: false }[load(DESC_STORE) ?? ""],
+    }),
+  );
 };
-const loadGroupBy = (): GroupBy => {
-  const saved = GROUP_KEYS.map(load).find((v) => v !== null);
-  // "year" was merged into "month" (年月).
-  return GROUPS.find((g) => g === (saved === "year" ? "month" : saved)) ?? "none";
+const saveDefaultPrefs = (p: ViewPrefs) => {
+  persist(LAYOUT_STORE[0], p.layout);
+  persist(GROUP_STORE[0], p.groupBy);
+  persist(SORT_STORE, p.sort);
+  persist(DESC_STORE, String(p.desc));
 };
+
+/** `view` を開いたときの並び順・グループ・レイアウト：その表示に覚えたもの、無ければ既定値。 */
+export function prefsOf(s: Pick<State, "librarySettings" | "defaultPrefs">, view: View): ViewPrefs {
+  const key = viewKey(view);
+  return resolvePrefs(view, key ? s.librarySettings.views[key] : undefined, s.defaultPrefs);
+}
 
 /** Number of active ad-hoc conditions: the filter row's and the search. */
 export function activeConditions(s: {
@@ -608,6 +639,31 @@ function rearrange(s: State, patch: Partial<State>): Partial<State> {
 }
 
 let librarySeq = 0;
+
+/** 起動したときの既定の見せ方（この PC に保存したもの）。 */
+const STARTING_PREFS = loadDefaultPrefs();
+
+/**
+ * 開いている表示で選んだ並び順・グループ・レイアウトを、その表示に覚える
+ * （library.db の `view:<表示>`。docs/VIEW_PREFS.md）。シェルフは覚えない。
+ */
+function rememberViewPrefs(patch: SavedPrefs) {
+  const s = useStore.getState();
+  const key = viewKey(s.view);
+  if (!key || !s.library) return;
+  const saved = { ...s.librarySettings.views[key], ...patch };
+  useStore.setState({ librarySettings: { ...s.librarySettings, views: { ...s.librarySettings.views, [key]: saved } } });
+  saveLibrarySetting(VIEW_PREFIX + key, saved);
+}
+
+/** 記憶か既定値が変わったあと、開いている表示の見せ方を合わせる。 */
+function applyViewPrefs() {
+  const s = useStore.getState();
+  const p = prefsOf(s, s.view);
+  const requery = p.sort !== s.sort || p.desc !== s.desc;
+  useStore.setState(rearrange(s, p));
+  if (requery) void s.refresh();
+}
 
 /**
  * After the sidebar entries in effect changed: hiding what is open moves to
@@ -809,8 +865,8 @@ export const useStore = create<State>((set, get) => ({
   search: "",
   tagFilter: [],
   tagMatchAll: load("tagMatchAll") === "true",
-  sort: "importedAt",
-  desc: true,
+  ...STARTING_PREFS,
+  defaultPrefs: STARTING_PREFS,
   thumbSize: loadNumber("thumbSize", 180),
   inspectorOpen: load("inspectorOpen") !== "false",
   sidebarOpen: load("sidebarOpen") !== "false",
@@ -822,10 +878,8 @@ export const useStore = create<State>((set, get) => ({
   minRating: 0,
   filter: EMPTY_FILTER,
   editingSmart: null,
-  layout: loadLayout(),
   openParents: NO_PARENTS,
   showInfo: { name: true, dims: true, rating: true, meta: false, ...loadJson("showInfo") },
-  groupBy: loadGroupBy(),
   viewerInfo: load("viewerInfo") === "true",
   viewerStrip: load("viewerStrip") !== "false",
   viewerBare: load("viewerBare") === "true",
@@ -905,6 +959,7 @@ export const useStore = create<State>((set, get) => ({
     set({
       library,
       librarySettings,
+      ...prefsOf({ librarySettings, defaultPrefs: get().defaultPrefs }, { kind: "all" }),
       items: [],
       rawItems: [],
       sections: [],
@@ -1027,6 +1082,9 @@ export const useStore = create<State>((set, get) => ({
       : {};
     set({
       view,
+      // その表示に覚えた並び順・グループ・レイアウト（docs/VIEW_PREFS.md）。
+      // シェルフは覚えないので、広げる前の見せ方のまま。
+      ...(viewKey(view) ? prefsOf(get(), view) : {}),
       // Going somewhere in the sidebar leaves the comparison for the list.
       comparing: false,
       ...(view.kind === "tray" ? {} : { shelfReturn: null }),
@@ -1058,6 +1116,7 @@ export const useStore = create<State>((set, get) => ({
   },
   setSort: (sort, desc) => {
     set({ sort, desc });
+    rememberViewPrefs({ sort, desc });
     get().refresh();
   },
   toggleParent: (id) => {
@@ -1180,6 +1239,7 @@ export const useStore = create<State>((set, get) => ({
     set({
       editingSmart: { id: sf.id, name: sf.name, kinds: get().editingSmart?.kinds ?? get().filter.kinds },
       view: { kind: "all" },
+      ...prefsOf(get(), { kind: "all" }),
       comparing: false,
       search: sf.rule.search,
       tagFilter: sf.rule.tagIds,
@@ -1194,8 +1254,8 @@ export const useStore = create<State>((set, get) => ({
   },
   stopEditSmart: () => set({ editingSmart: null }),
   setLayout: (layout) => {
-    persist(LAYOUT_KEYS[0], layout);
     set({ layout });
+    rememberViewPrefs({ layout });
   },
   setShowInfo: (patch) => {
     const showInfo = { ...get().showInfo, ...patch };
@@ -1203,9 +1263,41 @@ export const useStore = create<State>((set, get) => ({
     persist("showInfo", JSON.stringify(showInfo));
   },
   setGroupBy: (groupBy) => {
-    persist(GROUP_KEYS[0], groupBy);
+    rememberViewPrefs({ groupBy });
     // The viewer follows the item it was showing to its new place.
     set(rearrange(get(), { groupBy }));
+  },
+  resetViewPrefs: () => {
+    const key = viewKey(get().view);
+    if (!key || !get().librarySettings.views[key]) return;
+    const { [key]: _, ...views } = get().librarySettings.views;
+    set({ librarySettings: { ...get().librarySettings, views } });
+    if (get().library) saveLibrarySetting(VIEW_PREFIX + key, null);
+    applyViewPrefs();
+  },
+  makeViewPrefsDefault: () => {
+    const s = get();
+    const defaultPrefs = asDefaults({ sort: s.sort, desc: s.desc, groupBy: s.groupBy, layout: s.layout }, s.defaultPrefs);
+    saveDefaultPrefs(defaultPrefs);
+    set({ defaultPrefs });
+    // この表示は既定値に従う（手動の並びはフォルダの記憶として残す）。
+    const key = viewKey(s.view);
+    const saved = key ? s.librarySettings.views[key] : undefined;
+    if (key && saved) {
+      const keep: SavedPrefs = s.sort === "manual" ? { sort: "manual" } : {};
+      const views = { ...s.librarySettings.views };
+      if (keep.sort) views[key] = keep;
+      else delete views[key];
+      set({ librarySettings: { ...s.librarySettings, views } });
+      if (s.library) saveLibrarySetting(VIEW_PREFIX + key, keep.sort ? keep : null);
+    }
+    applyViewPrefs();
+  },
+  setDefaultPrefs: (patch) => {
+    const defaultPrefs = asDefaults(patch, get().defaultPrefs);
+    saveDefaultPrefs(defaultPrefs);
+    set({ defaultPrefs });
+    applyViewPrefs();
   },
   toggleViewerInfo: () => {
     const viewerInfo = !get().viewerInfo;
@@ -1346,7 +1438,7 @@ export const useStore = create<State>((set, get) => ({
         viewer: viewerNow,
       });
       if (viewGone || tagFilterNow.length !== get().tagFilter.length) {
-        set({ tagFilter: tagFilterNow, ...(viewGone ? { view: { kind: "all" } } : {}) });
+        set({ tagFilter: tagFilterNow, ...(viewGone ? { view: { kind: "all" }, ...prefsOf(get(), { kind: "all" }) } : {}) });
         get().refresh();
       }
     } catch (e) {

@@ -324,6 +324,8 @@ async function build(libraries: LibraryEntry[]): Promise<Menu> {
         { checked: (x) => x.desc, enabled: (x) => x.sort !== "manual" },
       ),
     ]),
+    cmd("view.resetPrefs"),
+    cmd("view.makeDefault"),
     cmd("view.filterRow"),
     cmd("view.toc"),
     cmd("view.subfolders"),

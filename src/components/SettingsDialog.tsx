@@ -23,13 +23,15 @@ import { useCallback, useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useShallow } from "zustand/react/shallow";
 import { setLinks, transferAllOfKind } from "../lib/actions";
-import { api, formatBytes, KINDS, kindLabel, type ItemKind } from "../lib/api";
+import { api, formatBytes, KINDS, kindLabel, type ItemKind, type SortKey } from "../lib/api";
+import type { GroupBy } from "../lib/grouping";
 import { SIDEBAR_ENTRIES } from "../lib/librarySettings";
 import { BUILD_NAME, buildHas, NO_UPDATE, OFF_SETTINGS } from "../lib/limits";
 import { isMac } from "../lib/shortcuts";
 import { appVersion } from "../lib/update";
 import appIcon from "../../src-tauri/icons/128x128@2x.png";
-import { sidebarHidden, usedKinds, useStore, type SettingsTab } from "../store";
+import { sidebarHidden, usedKinds, useStore, type Layout, type SettingsTab } from "../store";
+import { GROUPS, LAYOUTS, SORTS } from "./ViewMenu";
 import { WebImportSettings } from "./WebImportDialog";
 import { ClaudeSettings } from "./ClaudeSettings";
 import { ShareSettings } from "./ShareDialog";
@@ -184,6 +186,7 @@ function GeneralPage() {
           ]}
         />
       </Section>
+      <ViewDefaultsSection />
       <EditFolderSection />
       {NO_UPDATE ? (
         <VersionSection />
@@ -191,6 +194,76 @@ function GeneralPage() {
         <UpdateSection autoUpdate={app?.autoUpdate} onAutoUpdate={(autoUpdate) => save({ autoUpdate })} />
       )}
     </div>
+  );
+}
+
+const selectClass = "min-w-0 rounded border border-edge bg-bg px-1.5 py-1 text-fg";
+
+/**
+ * 一覧の見せ方の既定（docs/VIEW_PREFS.md）。並び順・グループ・レイアウトを覚えていない
+ * 表示はこれで開く。この PC に保存する。
+ */
+function ViewDefaultsSection() {
+  const d = useStore((s) => s.defaultPrefs);
+  const set = useStore((s) => s.setDefaultPrefs);
+  return (
+    <Section
+      title="一覧の見せ方の既定"
+      sub="並び順・グループ・レイアウトは表示（フォルダ・タグ・「すべて」など）ごとに覚えます。まだ変えていない表示はここで決めた見せ方で開きます"
+    >
+      <Row label="並び順">
+        <select
+          aria-label="既定の並び順"
+          value={d.sort}
+          onChange={(e) => set({ sort: e.target.value as SortKey })}
+          className={selectClass}
+        >
+          {/* 手動はフォルダだけなので既定にしない。 */}
+          {SORTS.filter((o) => o.key !== "manual").map((o) => (
+            <option key={o.key} value={o.key}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="既定の向き"
+          value={d.desc ? "desc" : "asc"}
+          onChange={(e) => set({ desc: e.target.value === "desc" })}
+          className={selectClass}
+        >
+          <option value="desc">降順</option>
+          <option value="asc">昇順</option>
+        </select>
+      </Row>
+      <Row label="グループ">
+        <select
+          aria-label="既定のグループ分け"
+          value={d.groupBy}
+          onChange={(e) => set({ groupBy: e.target.value as GroupBy })}
+          className={selectClass}
+        >
+          {GROUPS.map((g) => (
+            <option key={g.key} value={g.key}>
+              {g.label}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="レイアウト">
+        <select
+          aria-label="既定のレイアウト"
+          value={d.layout}
+          onChange={(e) => set({ layout: e.target.value as Layout })}
+          className={selectClass}
+        >
+          {LAYOUTS.map((l) => (
+            <option key={l.key} value={l.key}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+      </Row>
+    </Section>
   );
 }
 
