@@ -79,10 +79,11 @@ export function Toolbar() {
   const search = useStore((s) => s.search);
   const setSearch = useStore((s) => s.setSearch);
   const tags = useStore((s) => s.tags);
-  // Number of images (with tag grouping an image can be listed more than once).
-  const count = useStore((s) => s.rawItems.length);
   const items = useStore((s) => s.items);
   const rawItems = useStore((s) => s.rawItems);
+  // Number of images (with tag grouping an image can be listed more than once). Not the parents that are
+  // here only for a matching child, so it is the sidebar's number (docs/LINKS.md「件数」).
+  const count = useMemo(() => rawItems.filter((i) => !i.viaChild).length, [rawItems]);
   const folded = useMemo(() => foldedChildren({ items, rawItems }), [items, rawItems]);
   const view = useStore((s) => s.view);
   const folders = useStore((s) => s.folders);
