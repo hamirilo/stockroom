@@ -180,12 +180,12 @@ function Panel({
                     aria-label={b.title}
                     aria-pressed={b.active}
                     onClick={() => run(b.onClick)}
-                    className={`flex w-13 flex-col items-center gap-0.5 rounded px-0.5 pt-1.5 pb-1 hover:bg-accent-fill hover:text-white ${
-                      b.active ? "text-accent" : "text-fg/80"
+                    className={`group flex w-13 flex-col items-center gap-0.5 rounded px-0.5 pt-1.5 pb-1 hover:bg-accent-fill hover:text-white ${
+                      b.active ? "text-accent" : "text-fg"
                     }`}
                   >
                     {b.icon}
-                    <span className="text-[10px] leading-tight whitespace-nowrap">{b.label}</span>
+                    <span className={`text-[10px] leading-tight whitespace-nowrap ${b.active ? "text-fg group-hover:text-white" : ""}`}>{b.label}</span>
                   </button>
                 ))}
               </div>
@@ -207,7 +207,7 @@ function Panel({
             <button
               key={i}
               disabled={it.disabled}
-              className={`${row} enabled:hover:bg-accent-fill enabled:hover:text-white disabled:off ${it.danger ? "text-danger" : ""}`}
+              className={`group ${row} enabled:hover:bg-accent-fill enabled:hover:text-white disabled:off ${it.danger ? "text-danger-ink" : ""}`}
               onPointerEnter={() => hover(i, null, false)}
               onClick={() => run(it.onClick)}
             >
@@ -215,7 +215,7 @@ function Panel({
                 {it.checked !== undefined && <span className={`mr-1.5 ${it.checked ? "" : "invisible"}`}>✓</span>}
                 {it.label}
               </span>
-              {it.hint && <span className="text-xs opacity-50">{it.hint}</span>}
+              {it.hint && <span className={`text-xs ${it.disabled ? "" : "text-dim group-hover:text-white"}`}>{it.hint}</span>}
             </button>
           );
         })}

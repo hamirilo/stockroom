@@ -7,6 +7,7 @@ import { ChevronRight, ExternalLink, Share2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type ShareInfo, type ShareStatus } from "../lib/api";
 import { useStore } from "../store";
+import { useDialog } from "../lib/useDialog";
 import { CopyLabel, useCopy } from "./Copy";
 
 /** The open library's shares, and changing them (the sidebar's marks follow). */
@@ -35,7 +36,7 @@ function useShares() {
 /** The server's state, under a share's switch. */
 function serverNote(status: ShareStatus | null, shared: boolean) {
   if (!status) return <span className="text-dim">確認中…</span>;
-  if (status.error) return <span className="text-danger">{status.error}</span>;
+  if (status.error) return <span className="text-danger-ink">{status.error}</span>;
   if (!shared) return <span className="text-dim">オフ。共有すると、このアプリを開いている間だけ見られます。</span>;
   return <span className="text-dim">共有中（ポート {status.port}）。アプリを閉じると見られなくなり、開くとまた見られます。</span>;
 }
@@ -49,6 +50,7 @@ export function ShareDialog() {
 function Dialog({ folderId }: { folderId: string }) {
   const close = () => useStore.getState().setSharing(null);
   const name = useStore((s) => s.folders.find((f) => f.id === folderId)?.name ?? "");
+  const dialog = useDialog({ label: `「${name}」を共有` });
   const { status, busy, act } = useShares();
   const share = status?.shares.find((s) => s.folderId === folderId) ?? null;
 
@@ -61,8 +63,7 @@ function Dialog({ folderId }: { folderId: string }) {
   return (
     <div data-modal className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/50" onPointerDown={close}>
       <div
-        role="dialog"
-        aria-label={`「${name}」を共有`}
+        {...dialog}
         className="flex max-h-[88vh] w-[540px] max-w-[92vw] animate-zoom-in flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-2xl"
         onPointerDown={(e) => e.stopPropagation()}
       >
@@ -181,6 +182,7 @@ function ShareLink({ share, qr }: { share: ShareInfo; qr?: boolean }) {
           <button
             onClick={() => openUrl(url).catch((e) => useStore.getState().toast(String(e), true))}
             title="このパソコンのブラウザで開いて確かめる"
+            aria-label="ブラウザで開く"
             className="flex h-7 shrink-0 items-center border-l border-line px-2 text-dim hover:text-fg"
           >
             <ExternalLink size={13} />
@@ -266,7 +268,7 @@ export function ShareSettings() {
         </p>
       </div>
 
-      {status?.error && <p className="mb-3 text-xs text-danger">{status.error}</p>}
+      {status?.error && <p className="mb-3 text-xs text-danger-ink">{status.error}</p>}
 
       {!status ? (
         <p className="text-xs text-dim">確認中…</p>
@@ -283,7 +285,7 @@ export function ShareSettings() {
                 <button
                   disabled={busy}
                   onClick={() => act(() => api.setFolderShare(s.folderId, false))}
-                  className="shrink-0 rounded px-2 py-0.5 text-xs text-dim hover:bg-ink/5 hover:text-danger"
+                  className="shrink-0 rounded px-2 py-0.5 text-xs text-dim hover:bg-ink/5 hover:text-danger-ink"
                 >
                   停止
                 </button>
@@ -309,7 +311,7 @@ export function ShareSettings() {
           <button
             disabled={busy}
             onClick={stopAll}
-            className="text-xs text-dim underline-offset-2 hover:text-danger hover:underline"
+            className="text-xs text-dim underline-offset-2 hover:text-danger-ink hover:underline"
           >
             すべての共有を停止…
           </button>

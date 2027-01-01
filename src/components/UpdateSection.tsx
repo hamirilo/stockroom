@@ -34,7 +34,7 @@ export function UpdateSection({
         v{update.version} が使えます
       </span>
     ) : update.state === "error" ? (
-      <span className="flex items-center gap-1 text-danger" title={update.error}>
+      <span className="flex items-center gap-1 text-danger-ink" title={update.error}>
         <CircleAlert size={12} />
         確認できませんでした。ネットワークを確かめて、もう一度お試しください
       </span>

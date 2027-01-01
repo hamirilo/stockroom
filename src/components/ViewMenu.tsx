@@ -39,8 +39,8 @@ export const SORTS: { key: SortKey; label: string }[] = [
   { key: "importedAt", label: "追加日" },
   { key: "takenAt", label: "撮影日" },
   { key: "name", label: "名前" },
-  { key: "size", label: "ファイルサイズ" },
-  { key: "dimensions", label: "サイズ（px）" },
+  { key: "size", label: "容量" },
+  { key: "dimensions", label: "大きさ（px）" },
   { key: "rating", label: "評価" },
   { key: "manual", label: "手動（ドラッグで並べ替え）" },
 ];
@@ -48,7 +48,7 @@ export const SORTS: { key: SortKey; label: string }[] = [
 /** What a thumbnail can show. */
 const INFO: { key: keyof ShowInfo; label: string }[] = [
   { key: "name", label: "名前" },
-  { key: "dims", label: "サイズ（px）" },
+  { key: "dims", label: "大きさ（px）" },
   { key: "rating", label: "評価" },
   { key: "meta", label: "形式・容量" },
 ];
@@ -92,6 +92,7 @@ export function Dropdown({
     <div ref={ref} className="relative shrink-0">
       <button
         title={title}
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className={`flex h-7 items-center gap-1.5 rounded-md px-2 whitespace-nowrap ghost ${open ? "bg-press" : ""} ${
           active ? "text-accent" : ""
@@ -274,7 +275,7 @@ export function ViewPopover() {
       button={
         <>
           {current.icon}
-          <span className="@max-[50rem]:hidden">表示</span>
+          <span className="@max-[44.5rem]:hidden">表示</span>
           <ChevronDown size={13} className="text-dim" />
         </>
       }

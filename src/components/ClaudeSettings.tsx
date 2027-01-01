@@ -68,7 +68,7 @@ export function ClaudeSettings() {
               !status ? (
                 "確認中…"
               ) : status.error ? (
-                <span className="text-danger">{status.error}</span>
+                <span className="text-danger-ink">{status.error}</span>
               ) : status.running ? (
                 `待ち受け中（127.0.0.1:${status.port}）。このパソコンの中の、トークンを知っている Claude からだけ受け付けます。`
               ) : (

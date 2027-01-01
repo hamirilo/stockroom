@@ -12,6 +12,7 @@ import { useShallow } from "zustand/react/shallow";
 import { cancelSmartEdit, createSmartFolder, saveEditedSmartFolder } from "../lib/actions";
 import { api, kindLabel, type Facets, type Filter, type Rule, type Shape } from "../lib/api";
 import { colorHex } from "../lib/colors";
+import { keyText } from "../lib/commands";
 import { composing } from "../lib/ime";
 import {
   DATE_PRESETS,
@@ -203,11 +204,13 @@ export const toggled = <T,>(cur: T[], v: T): T[] => (cur.includes(v) ? cur.filte
 
 /** Number input that commits on blur / Enter; empty = no limit. */
 function NumField({
+  label,
   value,
   onChange,
   placeholder,
   scale = 1,
 }: {
+  label: string;
   value: number | null;
   onChange: (v: number | null) => void;
   placeholder: string;
@@ -229,6 +232,7 @@ function NumField({
       onKeyDown={(e) => e.key === "Enter" && !composing(e) && commit()}
       inputMode="decimal"
       placeholder={placeholder}
+      aria-label={label}
       className="h-7 w-20 rounded border border-edge bg-bg px-1.5 tabular-nums outline-none focus:border-accent"
     />
   );
@@ -330,8 +334,8 @@ function ConditionActions() {
   const none = active === 0;
   const saveTitle =
     view.kind === "tag"
-      ? "今の条件（このタグも）をスマートフォルダとして保存（⌘⇧⌥N）"
-      : "今の検索と絞り込みの条件をスマートフォルダとして保存（⌘⇧⌥N）";
+      ? `今の条件（このタグも）をスマートフォルダとして保存（${keyText("smart.new")}）`
+      : `今の検索と絞り込みの条件をスマートフォルダとして保存（${keyText("smart.new")}）`;
   return (
     <>
       <div className={`flex items-center gap-1.5 @max-6xl:hidden ${none ? "invisible" : ""}`}>
@@ -460,6 +464,7 @@ function TagMenu({ open, picked, toggle }: { open: boolean; picked: number[]; to
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="タグを探す"
+            aria-label="タグを探す"
             className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-dim"
           />
         </label>
@@ -598,7 +603,7 @@ function DimsCondition({ cond, locked, onLocked }: CondProps) {
   const value = [f.shapes.map((x) => SHAPE_LABEL[x]).join("・"), describeDims(f)].filter(Boolean).join(" ");
   return (
     <Pill
-      label="サイズ（px）"
+      label="大きさ（px）"
       value={value}
       locked={locked}
       onLocked={onLocked}
@@ -627,13 +632,13 @@ function DimsMenu({ open, f }: { open: boolean; f: Filter }) {
       ))}
       <div className="mt-1 grid grid-cols-[auto_auto_auto_auto] items-center gap-1.5 border-t border-line p-2">
         <span className="text-dim">幅</span>
-        <NumField value={f.minWidth} onChange={(v) => setFilter({ minWidth: v })} placeholder="最小" />
+        <NumField label="幅の最小（px）" value={f.minWidth} onChange={(v) => setFilter({ minWidth: v })} placeholder="最小" />
         <span className="text-dim">〜</span>
-        <NumField value={f.maxWidth} onChange={(v) => setFilter({ maxWidth: v })} placeholder="最大" />
+        <NumField label="幅の最大（px）" value={f.maxWidth} onChange={(v) => setFilter({ maxWidth: v })} placeholder="最大" />
         <span className="text-dim">高さ</span>
-        <NumField value={f.minHeight} onChange={(v) => setFilter({ minHeight: v })} placeholder="最小" />
+        <NumField label="高さの最小（px）" value={f.minHeight} onChange={(v) => setFilter({ minHeight: v })} placeholder="最小" />
         <span className="text-dim">〜</span>
-        <NumField value={f.maxHeight} onChange={(v) => setFilter({ maxHeight: v })} placeholder="最大" />
+        <NumField label="高さの最大（px）" value={f.maxHeight} onChange={(v) => setFilter({ maxHeight: v })} placeholder="最大" />
         <span className="col-span-4 pt-1 text-[11px] text-dim">px。空欄は制限なし</span>
       </div>
     </>
@@ -709,9 +714,9 @@ function SizeCondition({ cond, locked, onLocked }: CondProps) {
             </Option>
           ))}
           <div className="mt-1 flex items-center gap-1.5 border-t border-line px-1 pt-2">
-            <NumField value={f.minSize} onChange={(v) => setFilter({ minSize: v })} placeholder="最小" scale={1024 * 1024} />
+            <NumField label="容量の最小（MB）" value={f.minSize} onChange={(v) => setFilter({ minSize: v })} placeholder="最小" scale={1024 * 1024} />
             <span className="text-dim">〜</span>
-            <NumField value={f.maxSize} onChange={(v) => setFilter({ maxSize: v })} placeholder="最大" scale={1024 * 1024} />
+            <NumField label="容量の最大（MB）" value={f.maxSize} onChange={(v) => setFilter({ maxSize: v })} placeholder="最大" scale={1024 * 1024} />
             <span className="text-dim">MB</span>
           </div>
         </div>

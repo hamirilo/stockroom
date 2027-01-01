@@ -7,6 +7,7 @@ import { Check, ChevronRight, FolderOpen, Link2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type WebImportStatus } from "../lib/api";
 import { useStore } from "../store";
+import { useDialog } from "../lib/useDialog";
 import { CopyCode, CopyLabel, useCopy } from "./Copy";
 import { SwitchRow } from "./SettingsFrame";
 
@@ -71,7 +72,7 @@ export function WebImportSettings() {
               !status ? (
                 "確認中…"
               ) : status.error ? (
-                <span className="text-danger">{status.error}</span>
+                <span className="text-danger-ink">{status.error}</span>
               ) : status.running ? (
                 `受付中（127.0.0.1:${status.port}）。このパソコンの中の、接続を許可した拡張機能からだけ受け付けます。`
               ) : (
@@ -180,6 +181,7 @@ export function WebImportSettings() {
 /** A browser extension asks to connect (POST /pair): allow or refuse. */
 export function PairDialog() {
   const req = useStore((s) => s.pairRequest);
+  const dialog = useDialog({ label: "ブラウザの拡張機能が接続を求めています", first: "[data-allow]", isOpen: req !== null });
   useEffect(() => {
     if (!req) return;
     const onKey = (e: KeyboardEvent) => {
@@ -198,7 +200,7 @@ export function PairDialog() {
 
   return (
     <div data-modal className="fixed inset-0 z-[60] flex animate-fade-in items-center justify-center bg-black/50">
-      <div className="w-[400px] max-w-[92vw] animate-zoom-in rounded-xl border border-line bg-panel p-5 text-center shadow-2xl">
+      <div {...dialog} className="w-[400px] max-w-[92vw] animate-zoom-in rounded-xl border border-line bg-panel p-5 text-center shadow-2xl">
         <Link2 size={28} className="mx-auto text-accent" />
         <div className="mt-2 text-base font-semibold">ブラウザの拡張機能が接続を求めています</div>
         <p className="mt-1 text-xs text-dim">
@@ -216,7 +218,7 @@ export function PairDialog() {
             許可しない
           </button>
           <button
-            autoFocus
+            data-allow
             onClick={() => answer(true)}
             className="h-9 rounded-md bg-accent-fill px-4 font-medium text-white hover:brightness-110"
           >

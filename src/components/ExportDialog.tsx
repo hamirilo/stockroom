@@ -6,12 +6,13 @@
 // phase 3) will be added to this dialog.
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderDown, FolderOpen } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { listTargets, writeLibrary } from "../lib/actions";
 import { api, KINDS, type Folder, type Item } from "../lib/api";
 import { itemsNoun } from "../lib/kinds";
 import { notifyIfAway } from "../lib/osNotify";
 import { composing } from "../lib/ime";
+import { useDialog } from "../lib/useDialog";
 import { useStore, type ListSource } from "../store";
 
 const LAST_DEST = "exportDest";
@@ -262,10 +263,16 @@ function Frame({
   run: () => void;
   children: React.ReactNode;
 }) {
+  const dialog = useDialog({ label: title });
+  const go = useRef<HTMLButtonElement>(null);
+  // 件数を数え終えて押せるようになったら「書き出し」へ（ほかへ移っていなければ）。Enter だけで済む。
+  useEffect(() => {
+    if (ready && document.activeElement === dialog.ref.current) go.current?.focus();
+  }, [ready, dialog.ref]);
   return (
     <div data-modal className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/50" onPointerDown={close}>
       <div
-        role="dialog"
+        {...dialog}
         className="w-[480px] max-w-[92vw] animate-zoom-in rounded-xl border border-line bg-panel shadow-2xl"
         onPointerDown={(e) => e.stopPropagation()}
       >
@@ -286,7 +293,7 @@ function Frame({
             キャンセル
           </button>
           <button
-            autoFocus
+            ref={go}
             disabled={!ready}
             onClick={run}
             className="h-8 rounded-md bg-accent-fill px-4 font-medium text-white enabled:hover:brightness-110 disabled:off disabled:bg-control"

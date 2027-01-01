@@ -480,6 +480,20 @@ export const PANEL_WIDTH = {
 const clampWidth = (panel: keyof typeof PANEL_WIDTH, px: number) =>
   Math.round(Math.min(PANEL_WIDTH[panel].max, Math.max(PANEL_WIDTH[panel].min, px)));
 
+/** 選択バーが出ているか（2 件以上の選択。ゴミ箱の中は 1 件から。比較中は出さない）。 */
+export const selectionBarShown = (s: Pick<State, "library" | "selected" | "view" | "comparing">) =>
+  !!s.library && !s.comparing && s.selected.size >= (s.view.kind === "trash" ? 1 : 2);
+
+/**
+ * 閉じた紐づけの中にあって、一覧（`items`）に行が出ていない子の数（docs/LINKS.md「件数」）。
+ * 場所の件数（見出し・サイドバー）は子も数え、ビューアは一覧に出ているものを送る。その差。
+ */
+export function foldedChildren(s: Pick<State, "items" | "rawItems">): number {
+  if (!s.rawItems.some((i) => i.parentId)) return 0;
+  const shown = new Set(s.items.map((i) => i.id));
+  return s.rawItems.reduce((n, i) => n + (i.parentId && !shown.has(i.id) ? 1 : 0), 0);
+}
+
 /** The details panel's tabs: the selection's information, or the shelf. */
 export type PanelTab = "info" | "shelf";
 

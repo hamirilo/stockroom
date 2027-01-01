@@ -8,6 +8,7 @@ import { moveToFolder } from "../lib/actions";
 import { api, type Folder } from "../lib/api";
 import { composing } from "../lib/ime";
 import { currentFolderId, useStore } from "../store";
+import { useDialog } from "../lib/useDialog";
 
 interface Row {
   folder: Folder;
@@ -49,6 +50,8 @@ function PickerDialog({ mode }: { mode: "move" | "goto" }) {
   const [cursor, setCursor] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const current = currentFolderId();
+  const title = mode === "move" ? `${selectedCount} 件をフォルダへ移動` : "フォルダへ移動";
+  const dialog = useDialog({ label: title, first: "input" });
 
   const rows = useMemo(() => {
     const all = flatten(folders);
@@ -99,10 +102,7 @@ function PickerDialog({ mode }: { mode: "move" | "goto" }) {
 
   const onKey = (e: React.KeyboardEvent) => {
     if (composing(e)) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      close();
-    } else if (e.key === "ArrowDown") {
+    if (e.key === "ArrowDown") {
       e.preventDefault();
       setCursor((c) => Math.min(total - 1, c + 1));
     } else if (e.key === "ArrowUp") {
@@ -117,20 +117,21 @@ function PickerDialog({ mode }: { mode: "move" | "goto" }) {
   return (
     <div data-modal className="fixed inset-0 z-50 flex animate-fade-in items-start justify-center bg-black/40 pt-[12vh]" onPointerDown={close}>
       <div
+        {...dialog}
+        // Esc は、候補のボタンへ Tab で移ったあとも効く。
+        onKeyDown={(e) => e.key === "Escape" && !composing(e) && (e.preventDefault(), close())}
         className="flex max-h-[70vh] w-[460px] animate-zoom-in flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-2xl"
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="border-b border-line px-4 pt-3 pb-2">
-          <div className="mb-2 text-xs font-semibold text-dim">
-            {mode === "move" ? `${selectedCount} 件をフォルダへ移動` : "フォルダへ移動"}
-          </div>
+          <div className="mb-2 text-xs font-semibold text-dim">{title}</div>
           <label className="flex h-9 items-center gap-2 rounded-md border border-edge bg-bg px-2 focus-within:border-accent">
             <Search size={15} className="text-dim" />
             <input
-              autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={onKey}
+              aria-label="フォルダを検索"
               placeholder={mode === "move" ? "フォルダを検索、または新しい名前を入力" : "フォルダを検索"}
               className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-dim"
             />

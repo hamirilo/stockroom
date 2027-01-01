@@ -6,7 +6,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createLibraryDialog, openLibraryAt, openLibraryDialog } from "../lib/actions";
 import { api, type LibraryEntry } from "../lib/api";
 import { useStore } from "../store";
-import { SETTINGS_KEY } from "./SettingsDialog";
+import { keyText } from "../lib/commands";
+import { useDialog } from "../lib/useDialog";
 
 export function useLibraries() {
   const [list, setList] = useState<LibraryEntry[] | null>(null);
@@ -46,7 +47,13 @@ export function LibraryRow({
       tabIndex={lib.exists ? 0 : -1}
       title={lib.exists ? lib.root : `見つかりません：${lib.root}`}
       onClick={() => lib.exists && onClick()}
-      onKeyDown={(e) => e.key === "Enter" && lib.exists && onClick()}
+      aria-pressed={active}
+      // 中のボタン（お気に入り・一覧から外す）のキーは受けない。
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || !lib.exists || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        onClick();
+      }}
       className={`group flex items-center gap-2.5 rounded-md px-2 py-1.5 ${
         lib.exists ? "cursor-pointer" : "cursor-default opacity-45"
       } ${active ? "bg-accent/20 ring-1 ring-accent/60" : lib.exists ? "hover:bg-ink/5" : ""}`}
@@ -125,11 +132,11 @@ function MenuButton({ icon, label, hint, onClick }: { icon: React.ReactNode; lab
   return (
     <button
       onClick={onClick}
-      className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-accent-fill hover:text-white"
+      className="group flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-accent-fill hover:text-white"
     >
       <span className="shrink-0 opacity-80">{icon}</span>
       <span className="flex-1">{label}</span>
-      {hint && <span className="text-xs opacity-50">{hint}</span>}
+      {hint && <span className="text-xs text-dim group-hover:text-white">{hint}</span>}
     </button>
   );
 }
@@ -137,6 +144,7 @@ function MenuButton({ icon, label, hint, onClick }: { icon: React.ReactNode; lab
 /** The library menu, opening upwards from `bottom` px above the window's bottom edge. */
 function Panel({ close, bottom }: { close: () => void; bottom: number }) {
   const { list, reload } = useLibraries();
+  const dialog = useDialog({ label: "ライブラリ" });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
@@ -156,8 +164,9 @@ function Panel({ close, bottom }: { close: () => void; bottom: number }) {
   return (
     <div data-modal className="fixed inset-0 z-50" onPointerDown={close}>
       <div
+        {...dialog}
         className="absolute left-2 flex max-h-[75vh] w-80 animate-slide-up flex-col overflow-hidden rounded-xl border border-line bg-raised shadow-2xl"
-        style={{ bottom }}
+        style={{ ...dialog.style, bottom }}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="min-h-0 flex-1 overflow-y-auto p-1">
@@ -177,7 +186,7 @@ function Panel({ close, bottom }: { close: () => void; bottom: number }) {
           <MenuButton
             icon={<Settings size={15} />}
             label="設定…"
-            hint={SETTINGS_KEY}
+            hint={keyText("app.settings")}
             onClick={then(() => useStore.getState().openSettings("general"))}
           />
         </div>
@@ -207,6 +216,8 @@ export function LibrarySwitcher() {
           bottom !== null ? "bg-ink/5" : ""
         }`}
         title={`ライブラリ：${library?.root ?? ""}`}
+        aria-haspopup="dialog"
+        aria-expanded={bottom !== null}
         onClick={toggle}
       >
         <Library size={15} className="shrink-0 text-accent" />

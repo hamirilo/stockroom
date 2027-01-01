@@ -93,7 +93,7 @@ export function RangeCalendar({ from, to, max = dayStart(new Date()), onChange }
 
       <div className="grid grid-cols-7 text-center text-[11px]">
         {WEEK.map((w, i) => (
-          <div key={w} className={`py-1 ${i === 0 ? "text-danger/80" : i === 6 ? "text-accent/80" : "text-dim"}`}>
+          <div key={w} className={`py-1 ${i === 0 ? "text-danger-ink" : i === 6 ? "text-accent" : "text-dim"}`}>
             {w}
           </div>
         ))}

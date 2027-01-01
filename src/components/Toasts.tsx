@@ -1,7 +1,7 @@
 import { CheckCircle2, Download, Info, Loader2, X, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
-import { comboText } from "../lib/shortcuts";
-import { useStore, type Toast, type ToastKind } from "../store";
+import { keyText } from "../lib/commands";
+import { selectionBarShown, useStore, type Toast, type ToastKind } from "../store";
 
 const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
@@ -67,11 +67,11 @@ function ToastCard({ t, paused }: { t: Toast; paused: boolean }) {
               className="mt-2 rounded-md bg-accent-fill px-3 py-1 text-xs font-medium text-white hover:brightness-110"
             >
               {t.action.label}
-              {lastUndo && <span className="ml-1.5 opacity-70">{comboText("Mod+Z")}</span>}
+              {lastUndo && <span className="ml-1.5 opacity-70">{keyText("edit.undo")}</span>}
             </button>
           )}
         </div>
-        <button onClick={() => dismiss(t.id)} title="閉じる" className="shrink-0 rounded p-1 text-dim hover:bg-ink/10 hover:text-fg">
+        <button onClick={() => dismiss(t.id)} title="閉じる" aria-label="通知を閉じる" className="shrink-0 rounded p-1 text-dim hover:bg-ink/10 hover:text-fg">
           <X size={14} />
         </button>
       </div>
@@ -139,10 +139,14 @@ export function Toasts() {
   const importing = useStore((s) => s.importing);
   const updating = useStore((s) => s.updating);
   const visible = useWindowVisible();
+  const overBar = useStore(selectionBarShown);
   const pct = (r: number) => `${Math.floor(r * 100)}%`;
   return (
     <div
-      className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-96 max-w-[calc(100vw-2rem)] flex-col gap-2"
+      // 選択バー（一覧の下端。高さ 48px ＋ 下の余白 16px）が出ているあいだは、その上に出す。
+      className={`pointer-events-none fixed right-4 z-50 flex w-96 max-w-[calc(100vw-2rem)] flex-col gap-2 transition-[bottom] duration-150 ${
+        overBar ? "bottom-19" : "bottom-4"
+      }`}
     >
       {importing && (
         <ProgressCard

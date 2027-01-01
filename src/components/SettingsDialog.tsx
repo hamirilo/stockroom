@@ -40,8 +40,6 @@ import { RadioRows, Row, RowButton, Section, SettingsFrame, type SettingsGroup }
 import { UpdateSection } from "./UpdateSection";
 import { LinksAbout } from "./LinksAbout";
 
-export const SETTINGS_KEY = isMac ? "⌘," : "Ctrl+,";
-
 const KIND_ICON: Record<ItemKind, React.ReactNode> = {
   image: <ImageIcon size={14} />,
   video: <Video size={14} />,
@@ -474,7 +472,7 @@ function LibraryLinksPage() {
 
   return (
     <div>
-      <Section title="親子の紐づけ" sub="1 つのファイルに別のファイルを紐づけます（例：動画に、サムネイル案の画像）">
+      <Section title="親子の紐づけ" sub={`1 つのファイルに別のファイルを紐づけます（例：${buildHas("video") ? "動画に、サムネイル案の画像" : "完成した画像に、制作途中の画像"}）`}>
         <Check
           checked={links}
           onChange={(v) => void setLinks(v)}

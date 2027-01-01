@@ -8,6 +8,7 @@ import { linkItems } from "../lib/actions";
 import { api, EMPTY_FILTER, sizeLabel, type Item } from "../lib/api";
 import { composing } from "../lib/ime";
 import { useStore } from "../store";
+import { useDialog } from "../lib/useDialog";
 
 const MAX_ROWS = 60;
 
@@ -24,6 +25,7 @@ function Dialog() {
   const [rows, setRows] = useState<Item[] | null>(null);
   const [cursor, setCursor] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const dialog = useDialog({ label: `${selectedCount} 件を紐づける親を選ぶ`, first: "input" });
 
   // The names that can be a parent now, newest first (the picked ones can't be their own parent).
   useEffect(() => {
@@ -66,10 +68,7 @@ function Dialog() {
   const onKey = (e: React.KeyboardEvent) => {
     if (composing(e)) return;
     const n = rows?.length ?? 0;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      close();
-    } else if (e.key === "ArrowDown") {
+    if (e.key === "ArrowDown") {
       e.preventDefault();
       setCursor((c) => Math.min(n - 1, c + 1));
     } else if (e.key === "ArrowUp") {
@@ -84,6 +83,8 @@ function Dialog() {
   return (
     <div data-modal className="fixed inset-0 z-50 flex animate-fade-in items-start justify-center bg-black/40 pt-[12vh]" onPointerDown={close}>
       <div
+        {...dialog}
+        onKeyDown={(e) => e.key === "Escape" && !composing(e) && (e.preventDefault(), close())}
         className="flex max-h-[70vh] w-[460px] animate-zoom-in flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-2xl"
         onPointerDown={(e) => e.stopPropagation()}
       >
@@ -92,10 +93,10 @@ function Dialog() {
           <label className="flex h-9 items-center gap-2 rounded-md border border-edge bg-bg px-2 focus-within:border-accent">
             <Search size={15} className="text-dim" />
             <input
-              autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={onKey}
+              aria-label="親にする項目を検索"
               placeholder="親にする項目を検索"
               className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-dim"
             />

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type WatchFolder } from "../lib/api";
 import { folderPaths } from "../lib/grouping";
 import { composing } from "../lib/ime";
+import { buildKindsLabel } from "../lib/limits";
 import { isMac } from "../lib/shortcuts";
 import { useStore } from "../store";
 import { RowButton, Switch } from "./SettingsFrame";
@@ -66,7 +67,7 @@ export function WatchSettings() {
   return (
     <div>
       <p className="mb-4 text-xs text-dim">
-        選んだフォルダの直下に置かれた画像・動画を、このライブラリへ自動で取り込みます。取り込んだ元のファイルは、
+        選んだフォルダの直下に置かれた{buildKindsLabel()}を、このライブラリへ自動で取り込みます。取り込んだ元のファイルは、
         そのフォルダの中の「{DONE_DIR}」へ移します（消しません）。サブフォルダの中は見ません。
         監視するのは、このライブラリを開いている間だけです。設定はこのパソコンに保存します。
       </p>
@@ -133,7 +134,7 @@ function WatchRow({
           <div className="truncate text-[13px] font-medium" title={w.path}>
             {w.path}
           </div>
-          <div className={`text-xs ${problem ? "text-danger" : "text-dim"}`}>
+          <div className={`text-xs ${problem ? "text-danger-ink" : "text-dim"}`}>
             {w.state ? STATE_LABEL[w.state] : "確認中…"}
             {w.state === "unreadable" &&
               (isMac

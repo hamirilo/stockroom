@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { confirmDuplicates } from "../lib/actions";
 import { formatBytes, sizeLabel, type DuplicateEffect, type Item } from "../lib/api";
 import { useStore } from "../store";
+import { useDialog } from "../lib/useDialog";
 
 export function DuplicateReview() {
   const review = useStore((s) => s.review);
@@ -13,6 +14,7 @@ export function DuplicateReview() {
   const close = () => useStore.getState().setReview(null);
 
   const open = review !== null;
+  const dialog = useDialog({ label: "重複を整理", isOpen: open });
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -31,6 +33,7 @@ export function DuplicateReview() {
   return (
     <div data-modal className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/50" onPointerDown={close}>
       <div
+        {...dialog}
         className="flex max-h-[80vh] w-[720px] max-w-[92vw] animate-zoom-in flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-2xl"
         onPointerDown={(e) => e.stopPropagation()}
       >

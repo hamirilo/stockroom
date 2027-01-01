@@ -28,7 +28,8 @@ import {
   pickKind,
   openSelectionWith,
 } from "../lib/actions";
-import { command, isEnabled, runKey } from "../lib/commands";
+import { command, isEnabled, keyText, runKey } from "../lib/commands";
+import { onKeyboardControl } from "../lib/focus";
 import { applicable, commandIcon, commandItem } from "../lib/menuItems";
 import {
   api,
@@ -55,7 +56,7 @@ import {
   type Placement,
 } from "../lib/layouts";
 import { activeConditions, currentFolderId, listKinds, useStore, type ShowInfo } from "../store";
-import { isMac } from "../lib/shortcuts";
+import { comboText, isMac } from "../lib/shortcuts";
 import { ChangePulse } from "./ActionHud";
 import { useMenu, type MenuItem } from "./ContextMenu";
 import { startPointerDrag } from "./DragLayer";
@@ -161,7 +162,7 @@ function LinkMark({ item, inline = false }: { item: Item; inline?: boolean }) {
   if (!n) return null;
   const Chevron = open ? ChevronDown : ChevronRight;
   const label = item.viaChild ? "中に該当あり" : `親 ${n}`;
-  const title = `${open ? "紐づけた項目を閉じる" : "紐づけた項目を開く"}（${n} 件${item.viaChild ? "。この親自体は条件に合いません" : ""}。${isMac ? "⌥" : "Alt"}+クリックですべて）`;
+  const title = `${open ? "紐づけた項目を閉じる" : "紐づけた項目を開く"}（${n} 件${item.viaChild ? "。この親自体は条件に合いません" : ""}。${comboText("Alt+Click")}ですべて）`;
   return (
     <button
       onPointerDown={(e) => e.stopPropagation()}
@@ -279,6 +280,7 @@ function FlagOverlay({ item }: { item: Item }) {
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={() => toggleFavorite([item.id], { quiet: true })}
         title={item.favorite ? "お気に入りから外す（F）" : "お気に入りに追加（F）"}
+        aria-label={item.favorite ? "お気に入りから外す" : "お気に入りに追加"}
         className={`absolute top-1.5 right-1.5 rounded-full p-1 transition-colors ${
           item.favorite
             ? "bg-black/45 text-pink-400 hover:bg-black/70"
@@ -304,7 +306,8 @@ function SelectMark({ item, index, selected }: { item: Item; index: number; sele
         focusAt = index;
         useStore.getState().select(item.id, e.shiftKey ? "range" : "toggle", index);
       }}
-      title={selected ? "選択から外す（⌘+クリック）" : "選択に追加（⌘+クリック）"}
+      title={`${selected ? "選択から外す" : "選択に追加"}（${comboText("Mod+Click")}）`}
+      aria-label={selected ? "選択から外す" : "選択に追加"}
       className={`absolute right-1.5 bottom-1.5 h-5 w-5 items-center justify-center rounded-full border-2 border-white transition-colors ${
         selected ? "flex bg-accent-fill text-white shadow" : "hidden bg-black/35 group-hover:flex hover:bg-black/60"
       }`}
@@ -459,6 +462,8 @@ const ListRow = memo(function ListRow({
   flags,
 }: CellProps) {
   const { link, over } = useLinkDrop(item);
+  // 選択中の青い面の上では、薄い文字が読みにくくなる。
+  const meta = selected ? "text-fg" : "text-dim";
   return (
     <div
       className={`relative flex items-center gap-3 rounded-md px-2 text-xs transition-opacity duration-200 ${rowSelection(
@@ -510,12 +515,12 @@ const ListRow = memo(function ListRow({
         {flags && item.favorite && <Heart size={12} className="text-pink-600 dark:text-pink-400" fill="currentColor" />}
       </span>
       <span className="w-24 shrink-0">{item.rating > 0 && <Stars n={item.rating} />}</span>
-      <span className="w-28 shrink-0 text-right text-dim tabular-nums">
+      <span className={`w-28 shrink-0 text-right ${meta} tabular-nums`}>
         {sizeLabel(item)}
       </span>
-      <span className="w-12 shrink-0 text-dim uppercase">{item.ext}</span>
-      <span className="w-20 shrink-0 text-right text-dim tabular-nums">{formatBytes(item.size)}</span>
-      <span className="w-24 shrink-0 text-right text-dim tabular-nums @max-4xl:hidden">
+      <span className={`w-12 shrink-0 ${meta} uppercase`}>{item.ext}</span>
+      <span className={`w-20 shrink-0 text-right ${meta} tabular-nums`}>{formatBytes(item.size)}</span>
+      <span className={`w-24 shrink-0 text-right ${meta} tabular-nums @max-4xl:hidden`}>
         {new Date(item.importedAt).toLocaleDateString("ja-JP")}
       </span>
       {insert && (
@@ -840,6 +845,10 @@ export function Grid() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as Element).closest?.("input, textarea, select")) return;
+      const combo = (e.metaKey || e.ctrlKey) && !["Backspace", "Delete", "Enter"].includes(e.key);
+      // キーボードでボタンなどへ移っているあいだ、Enter・Space・Delete などはその部品のもの。
+      // ⌘Z・⌘F のような組み合わせは今までどおり。マウスで押した直後は一覧のキーのまま。
+      if (!combo && onKeyboardControl(e.target)) return;
       const s = useStore.getState();
       // A dialog, menu or panel is over the list (each marks its overlay
       // `data-modal`): Delete there must not trash the selection behind it.
@@ -1111,7 +1120,7 @@ function SectionHeader({
       title="クリックでこの区切りをすべて選択"
     >
       <button
-        title="ほかのグループへ移動（⌘⌥J）"
+        title={`ほかのグループへ移動（${keyText("view.toc")}）`}
         aria-haspopup="menu"
         onClick={(e) => {
           e.stopPropagation();

@@ -7,6 +7,7 @@ import { createLibraryOnly, pickLibraryFolder, transferTo } from "../lib/actions
 import { kindLabel, type LibraryEntry } from "../lib/api";
 import { useStore, type TransferRequest } from "../store";
 import { LibraryRow, useLibraries } from "./LibrarySwitcher";
+import { useDialog } from "../lib/useDialog";
 
 const LAST_DEST = "transferDest";
 
@@ -34,6 +35,7 @@ function Dialog({ req }: { req: TransferRequest }) {
   const [dest, setDest] = useState<string | null>(null);
   // Moving everything of a kind is a migration; a selection is more often a copy.
   const [move, setMove] = useState(req.ids === null);
+  const dialog = useDialog({ label: "別のライブラリへ" });
 
   const targets = [...extra, ...(list ?? []).filter((l) => !l.current && !extra.some((x) => x.root === l.root))];
 
@@ -78,6 +80,7 @@ function Dialog({ req }: { req: TransferRequest }) {
   const option = (on: boolean, icon: React.ReactNode, title: string, sub: string, value: boolean) => (
     <button
       onClick={() => setMove(value)}
+      aria-pressed={on}
       className={`flex flex-1 items-start gap-2 rounded-lg border p-2.5 text-left ${
         on ? "border-accent bg-accent/15" : "border-edge hover:bg-ink/5"
       }`}
@@ -93,6 +96,7 @@ function Dialog({ req }: { req: TransferRequest }) {
   return (
     <div data-modal className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/50" onPointerDown={close}>
       <div
+        {...dialog}
         className="flex max-h-[85vh] w-[520px] max-w-[92vw] animate-zoom-in flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-2xl"
         onPointerDown={(e) => e.stopPropagation()}
       >

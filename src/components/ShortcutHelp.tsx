@@ -2,8 +2,9 @@ import { Keyboard, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { kindLabel } from "../lib/api";
-import { isMac, keyParts, matchRow, shortcutSections } from "../lib/shortcuts";
+import { comboText, isMac, keyParts, matchRow, shortcutSections } from "../lib/shortcuts";
 import { composing } from "../lib/ime";
+import { useDialog } from "../lib/useDialog";
 import { useShallow } from "zustand/react/shallow";
 import { listKinds, useStore } from "../store";
 
@@ -33,7 +34,8 @@ function useShortcutKeys() {
         setOpen(!open);
         return;
       }
-      if (!open) return;
+      // Tab moves inside the list (useDialog).
+      if (!open || e.key === "Tab") return;
       e.stopImmediatePropagation();
       if (e.key === "Escape" && !composing(e)) {
         e.preventDefault();
@@ -56,6 +58,7 @@ function Panel() {
   const kinds = useStore(useShallow(listKinds));
   const inViewer = useStore((s) => s.viewer !== null);
   const [query, setQuery] = useState("");
+  const dialog = useDialog({ label: "キーボードショートカット", first: "input" });
 
   const sections = useMemo(() => {
     // What applies where the list was opened from comes first.
@@ -76,8 +79,7 @@ function Panel() {
       onPointerDown={() => setOpen(false)}
     >
       <div
-        role="dialog"
-        aria-label="キーボードショートカット"
+        {...dialog}
         className="flex max-h-[85vh] w-[960px] max-w-[94vw] animate-zoom-in flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-2xl"
         onPointerDown={(e) => e.stopPropagation()}
       >
@@ -87,20 +89,21 @@ function Panel() {
           <label className="ml-auto flex h-8 w-64 min-w-0 items-center gap-2 rounded-md border border-edge bg-bg px-2 focus-within:border-accent">
             <Search size={14} className="shrink-0 text-dim" />
             <input
-              autoFocus
+              aria-label="ショートカットを探す"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={`名前かキーで探す（回転、${isMac ? "⌘R" : "Ctrl+R"}）`}
+              placeholder={`名前かキーで探す（回転、${comboText("Mod+R")}）`}
               className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-dim"
             />
             {query && (
-              <button onClick={() => setQuery("")} className="text-dim hover:text-fg">
+              <button title="検索を消す" aria-label="検索を消す" onClick={() => setQuery("")} className="text-dim hover:text-fg">
                 <X size={14} />
               </button>
             )}
           </label>
           <button
             title={`閉じる（Esc / ${SHORTCUT_HELP_KEY}）`}
+            aria-label="閉じる"
             onClick={() => setOpen(false)}
             className="rounded-md p-1 text-dim hover:bg-ink/10 hover:text-fg"
           >
@@ -137,7 +140,7 @@ function Panel() {
                           <span className="flex shrink-0 flex-wrap items-center justify-end gap-x-1 gap-y-1">
                             {row.keys.map((k, i) => (
                               <span key={k} className="flex items-center gap-1">
-                                {i > 0 && <span className="text-[11px] text-dim/60">/</span>}
+                                {i > 0 && <span className="text-[11px] text-dim">/</span>}
                                 <Combo combo={k} />
                               </span>
                             ))}
