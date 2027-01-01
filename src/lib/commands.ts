@@ -246,7 +246,7 @@ const ALL_COMMANDS: Command[] = [
   {
     id: "view.sidebar",
     title: "サイドバー",
-    keys: ["Tab", "Mod+Alt+1"],
+    keys: ["Mod+Alt+1"],
     checked: (s) => s.sidebarOpen,
     run: (s) => s.toggleSidebar(),
   },

@@ -78,7 +78,12 @@ export function Dropdown({
   useEffect(() => {
     if (!open) return;
     const away = (e: Event) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      // 中にあったフォーカスはボタンへ戻す。
+      if (ref.current?.contains(document.activeElement)) ref.current.querySelector("button")?.focus();
+    };
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("focusin", away, true);
     window.addEventListener("keydown", esc);
