@@ -10,6 +10,7 @@
  */
 import { type ItemKind } from "./api";
 import { command } from "./commands";
+import { BUILD_KINDS, buildHas, buildKindsLabel } from "./limits";
 
 export type ShortcutRow = {
   label: string;
@@ -38,16 +39,22 @@ let sections: ShortcutSection[] | null = null;
 
 /** Built on first use: the command table must be loaded first (it imports the shortcut list's store). */
 export function shortcutSections(): ShortcutSection[] {
-  sections ??= [
+  if (sections) return sections;
+  const all: ShortcutSection[] = [
     {
       id: "general",
       title: "全体",
       rows: [
         cmd("view.sidebar", { label: "サイドバーの表示・非表示" }),
-        {
-          label: "種類で絞る（画像・動画）/ 絞らない",
-          keys: ["Alt+1", "Alt+2", "Alt+0"],
-        },
+        // 種類が 1 つのビルドでは、絞るものが無い。
+        ...(BUILD_KINDS.length > 1
+          ? [
+              {
+                label: `種類で絞る（${buildKindsLabel()}）/ 絞らない`,
+                keys: [...BUILD_KINDS.map((k) => `kinds.${k}`), "kinds.none"].flatMap((id) => command(id).keys ?? []),
+              },
+            ]
+          : []),
         cmd("view.inspector", { label: "情報を表示（表示中なら詳細パネルを閉じる）" }),
         cmd("view.shelf", { label: "シェルフを表示（表示中なら詳細パネルを閉じる）" }),
         cmd("view.toc", { label: "ほかのグループへ移動" }),
@@ -135,6 +142,11 @@ export function shortcutSections(): ShortcutSection[] {
       ],
     },
   ];
+  // このビルドが扱わない種類だけの行は出さない（src/lib/limits.ts）。
+  sections = all.map((s) => ({
+    ...s,
+    rows: s.rows.filter((r) => !r.kinds || r.kinds.some(buildHas)),
+  }));
   return sections;
 }
 

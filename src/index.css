@@ -55,6 +55,8 @@
   --color-off: rgb(255 255 255 / 0.5);
   --color-off-edge: rgb(255 255 255 / 0.14);
   --color-danger: #ef5d5d;
+  /* Red text (a menu's ゴミ箱, errors): 4.5:1 or more on every surface. `danger` is for faces, lines and icons. */
+  --color-danger-ink: #ff8a8a;
   --color-success: #3ec27f;
 
   --animate-drop-pulse: drop-pulse 0.7s ease-out;
@@ -220,6 +222,7 @@
   --color-off: rgb(0 0 0 / 0.58);
   --color-off-edge: rgb(0 0 0 / 0.14);
   --color-danger: #d02a2a;
+  --color-danger-ink: #b81f1f;
   --color-success: #167a48;
 }
 
@@ -255,6 +258,7 @@
   --color-off: rgb(255 255 255 / 0.5);
   --color-off-edge: rgb(255 255 255 / 0.14);
   --color-danger: #ef5d5d;
+  --color-danger-ink: #ff8a8a;
   --color-success: #3ec27f;
 }
 

@@ -33,6 +33,7 @@ STOCKROOM_KINDS=image bun run dev   # ブラウザで UI だけ（モック）
 ### `STOCKROOM_KINDS`
 
 - 取り込み：挙げていない種類のファイルは、対応していない形式と同じように飛ばす（`limits::accepts`、`import.rs` の `ext_of`）。`supported_exts` も挙げた種類の形式だけを返す
+- 説明文・例・ショートカット一覧も、扱う種類に合わせる（`limits.ts` の `buildKindsLabel` / `buildHas`。「置かれた画像を…取り込みます」、動画だけのキーの行は出さない）
 - ライブラリの「使う種類」は、挙げた種類の中からしか選べない（`librarySettings.ts`）。1 種類だけなら、設定の「種類」のページを出さない
 
 ### `STOCKROOM_NO_CONNECT`
@@ -64,7 +65,7 @@ STOCKROOM_KINDS=image bun run dev   # ブラウザで UI だけ（モック）
 
 ## コードの置き場所
 
-- フロントエンド：`src/lib/limits.ts`（`LIMITED_KINDS`・`buildHas`・`NO_CONNECT`・`NO_UPDATE`・`OFF_COMMANDS`・`OFF_SETTINGS`）
+- フロントエンド：`src/lib/limits.ts`（`LIMITED_KINDS`・`BUILD_KINDS`・`buildHas`・`buildKindsLabel`・`NO_CONNECT`・`NO_UPDATE`・`OFF_COMMANDS`・`OFF_SETTINGS`）
   - `OFF_COMMANDS` に入れたコマンドは、コマンド表（`src/lib/commands.ts`）から外れる。そのため、メニュー・キー・ショートカット一覧からも消える
 - Rust：`src-tauri/src/limits.rs`（`accepts`・`has`・`require_kind`・`require_connect`・`NO_CONNECT`・`NO_UPDATE`・`TAG_PREFIX`）
 - モック：`src/dev/mockBackend.ts` も同じように断る

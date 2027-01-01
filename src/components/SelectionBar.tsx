@@ -1,11 +1,11 @@
 import { Download, FolderInput, MoreHorizontal, RotateCcw, Tag, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RotateLeft, RotateRight } from "../lib/icons";
 import { deleteSelection, exportSelection, orient } from "../lib/actions";
 import { api } from "../lib/api";
-import { appliesTo, command, isEnabled } from "../lib/commands";
+import { appliesTo, command, isEnabled, keyText } from "../lib/commands";
 import { comboText } from "../lib/shortcuts";
-import { useStore } from "../store";
+import { selectionBarShown, useStore } from "../store";
 import { showItemMenu } from "./Grid";
 import { TagInput } from "./Inspector";
 
@@ -17,24 +17,31 @@ import { TagInput } from "./Inspector";
  * - 面は「有効」の色（tonal）。ダークは青みの面、ライトは淡い青
  * - 左から：件数、印（お気に入り・ピン留め）とシェルフ、回転、移動・書き出し・「その他」（右クリックと同じ）、
  *   区切りの右にゴミ箱。ゴミ箱は赤い文字と名前付きで離し、押し間違えないようにする
- * - 名前はバーの幅で段階的に外す（印 → 移動など → ゴミ箱）。ボタンの並びと場所は変えない
+ * - 幅が足りなければ段階的に畳む（`STEPS`）：名前を外す（印 → 「その他」→ 移動など → ゴミ箱）→ 操作を「その他」に任せる
+ *   （回転 → 印とシェルフ → 移動・タグ・書き出し）。並びは変えず、「その他」とゴミ箱はどの幅でも残す
  */
 export function SelectionBar() {
   const count = useStore((s) => s.selected.size);
   const isTrash = useStore((s) => s.view.kind === "trash");
+  const shown = useStore(selectionBarShown);
   const state = useStore();
-  if (count < (isTrash ? 1 : 2)) return null;
+  const bar = useRef<HTMLDivElement>(null);
+  useFold(bar, shown);
+  if (!shown) return null;
   const ids = [...state.selected];
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4 @container">
+    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
       <div
+        ref={bar}
         role="toolbar"
         aria-label="選択したものの操作"
-        className="pointer-events-auto flex max-w-full animate-fade-in items-center gap-0.5 rounded-[14px] border border-tonal-edge/50 bg-tonal px-2 py-1.5 text-[13px] text-on-tonal shadow-xl shadow-black/40"
+        className="group pointer-events-auto flex max-w-full animate-fade-in items-center gap-0.5 rounded-[14px] border border-tonal-edge/50 bg-tonal px-2 py-1.5 text-[13px] text-on-tonal shadow-xl shadow-black/40"
       >
         <span className="flex shrink-0 items-center gap-2 pr-1.5 pl-2.5 text-sm font-bold tabular-nums">
-          {count} 件を選択中
+          <span className={HIDE.count}>
+            {count} 件<span className={HIDE.words}>を選択中</span>
+          </span>
           <button
             title="選択を解除（Esc）"
             aria-label="選択を解除（Esc）"
@@ -85,39 +92,43 @@ function Actions({ ids }: { ids: string[] }) {
 
   return (
     <>
-      {flag("item.favorite")}
-      {flag("item.pin")}
-      {flag("item.tray")}
+      <Group fold={FOLD.flags}>
+        {flag("item.favorite")}
+        {flag("item.pin")}
+        {flag("item.tray")}
+        <Sep />
+      </Group>
       {rotatable && (
-        <>
-          <Sep />
-          <Btn title={`左に回転（${comboText("Mod+Shift+L")}）`} onClick={() => orient(ids, "rotateCcw")}>
+        <Group fold={FOLD.rotate}>
+          <Btn title={`左に回転（${keyText("item.rotateCcw")}）`} onClick={() => orient(ids, "rotateCcw")}>
             <RotateLeft size={15} />
           </Btn>
-          <Btn title={`右に回転（${comboText("Mod+Shift+R")}）`} onClick={() => orient(ids, "rotateCw")}>
+          <Btn title={`右に回転（${keyText("item.rotateCw")}）`} onClick={() => orient(ids, "rotateCw")}>
             <RotateRight size={15} />
           </Btn>
-        </>
+          <Sep />
+        </Group>
       )}
-      <Sep />
-      <Btn
-        title={`フォルダへ移動…（${comboText("Mod+Shift+J")}）`}
-        onClick={() => state.setPicker("move")}
-        label="移動…"
-        hide="op"
-      >
-        <FolderInput size={15} />
-      </Btn>
-      <TagButton ids={ids} />
-      <Btn title={`書き出し…（${comboText("Mod+E")}）`} onClick={() => exportSelection(ids)} label="書き出し…" hide="op">
-        <Download size={15} />
-      </Btn>
-      <Btn title="そのほかの操作（右クリックと同じ）" onClick={more} label="その他" hide="op">
+      <Group fold={FOLD.ops}>
+        <Btn
+          title={`フォルダへ移動…（${keyText("item.moveTo")}）`}
+          onClick={() => state.setPicker("move")}
+          label="移動…"
+          hide="op"
+        >
+          <FolderInput size={15} />
+        </Btn>
+        <TagButton ids={ids} />
+        <Btn title={`書き出し…（${keyText("list.export")}）`} onClick={() => exportSelection(ids)} label="書き出し…" hide="op">
+          <Download size={15} />
+        </Btn>
+      </Group>
+      <Btn title="そのほかの操作（右クリックと同じ）" onClick={more} label="その他" hide="more">
         <MoreHorizontal size={15} />
       </Btn>
       <DangerSep />
       <Btn
-        title={`ゴミ箱へ移動（${comboText("Mod+Backspace")}）`}
+        title={`ゴミ箱へ移動（${keyText("item.trash")}）`}
         onClick={() => deleteSelection(ids)}
         label="ゴミ箱へ"
         hide="last"
@@ -189,12 +200,52 @@ function TrashActions({ ids }: { ids: string[] }) {
 const Sep = () => <div className="mx-1.5 h-5 w-px shrink-0 bg-on-tonal/25" />;
 const DangerSep = () => <div className="mx-2 h-5 w-px shrink-0 bg-danger/50" />;
 
-/** 名前を外す幅（バーの外側のコンテナの内側の幅。全部の名前を出すとバーは約 810px）。よく使う操作ほど後に外す。 */
+/**
+ * 幅が足りないときに畳む順番。よく使う操作ほど後に畳む。バーに `data-fold="flag more …"` と並べ、
+ * それぞれの部品が自分の名前を見て隠れる。幅は件数の桁・回転の有無・OS の書体で変わるので、
+ * 決まった幅ではなく、ゴミ箱のボタンがバーに収まるまで 1 つずつ畳む（`useFold`）。
+ */
+const STEPS = ["flag", "more", "op", "last", "rotate", "flags", "words", "ops", "count"] as const;
+/** 名前を外す。 */
 const HIDE = {
-  flag: "@max-[56rem]:hidden",
-  op: "@max-[40rem]:hidden",
-  last: "@max-[30rem]:hidden",
+  flag: "group-data-[fold~=flag]:hidden",
+  more: "group-data-[fold~=more]:hidden",
+  op: "group-data-[fold~=op]:hidden",
+  last: "group-data-[fold~=last]:hidden",
+  words: "group-data-[fold~=words]:hidden",
+  count: "group-data-[fold~=count]:hidden",
 } as const;
+/** まとまりごと「その他」（右クリックと同じメニュー）に任せる。 */
+const FOLD = {
+  rotate: "group-data-[fold~=rotate]:hidden",
+  flags: "group-data-[fold~=flags]:hidden",
+  ops: "group-data-[fold~=ops]:hidden",
+} as const;
+
+function useFold(ref: React.RefObject<HTMLDivElement | null>, shown: boolean) {
+  const fit = useCallback(() => {
+    const bar = ref.current;
+    if (!bar) return;
+    for (let n = 0; n <= STEPS.length; n++) {
+      bar.dataset.fold = STEPS.slice(0, n).join(" ");
+      const end = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
+      if (bar.lastElementChild!.getBoundingClientRect().right <= end + 0.5) return;
+    }
+  }, [ref]);
+  // 件数や選んだものが変わるたびに（名前・ボタンの数が変わる）。
+  useLayoutEffect(fit);
+  useEffect(() => {
+    const room = ref.current?.parentElement;
+    if (!shown || !room) return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(room);
+    return () => ro.disconnect();
+  }, [shown, fit, ref]);
+}
+
+const Group = ({ fold, children }: { fold: string; children: React.ReactNode }) => (
+  <div className={`flex shrink-0 items-center gap-0.5 ${fold}`}>{children}</div>
+);
 
 function Btn({
   title,
@@ -224,7 +275,7 @@ function Btn({
       onClick={onClick}
       className={`flex h-[34px] shrink-0 items-center gap-1.5 rounded-md px-1.5 whitespace-nowrap disabled:off ${
         danger
-          ? "bg-danger/12 text-danger enabled:hover:bg-danger/20"
+          ? "bg-panel text-danger-ink enabled:hover:bg-raised"
           : active
             ? "bg-ink/10 font-semibold enabled:hover:bg-ink/15"
             : "enabled:hover:bg-ink/12"

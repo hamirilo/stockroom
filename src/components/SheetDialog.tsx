@@ -24,6 +24,7 @@ import {
 } from "../lib/sheet";
 import { useStore } from "../store";
 import { composing } from "../lib/ime";
+import { useDialog } from "../lib/useDialog";
 
 const KEY = "sheetOptions";
 
@@ -54,19 +55,22 @@ function defaultName(o: SheetOptions): string {
 }
 
 function Segmented<T extends string | number>({
+  label,
   value,
   options,
   onChange,
 }: {
+  label: string;
   value: T;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="flex rounded-md track">
+    <div role="group" aria-label={label} className="flex rounded-md track">
       {options.map((o) => (
         <button
           key={o.value}
+          aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={`flex-1 rounded px-2 py-1 whitespace-nowrap ${
             value === o.value ? "thumb" : "text-fg/85 hover:bg-hover hover:text-fg"
@@ -221,13 +225,11 @@ export function SheetDialog() {
   const [opt, setOpt] = useState(loadOptions);
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
   const [items, setItems] = useState<Item[]>([]);
-  const titleRef = useRef<HTMLInputElement>(null);
 
   const open = sheet !== null;
+  const dialog = useDialog({ label: "まとめて出力", first: "[data-title]", isOpen: open });
   useEffect(() => {
-    if (!sheet) return;
-    setItems(sheet);
-    setTimeout(() => titleRef.current?.focus(), 50);
+    if (sheet) setItems(sheet);
   }, [sheet]);
   // Keep names and orientation current if they change while the dialog is open.
   useEffect(() => {
@@ -315,6 +317,7 @@ export function SheetDialog() {
   return (
     <div data-modal className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/50" onPointerDown={close}>
       <div
+        {...dialog}
         className="flex h-[86vh] w-[1120px] max-w-[94vw] animate-zoom-in flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-2xl"
         onPointerDown={(e) => e.stopPropagation()}
       >
@@ -330,6 +333,7 @@ export function SheetDialog() {
           <div className="flex w-64 shrink-0 flex-col gap-4 overflow-y-auto border-l border-line p-4">
             <Field label="形式">
               <Segmented
+                label="形式"
                 value={opt.format}
                 options={[
                   { value: "png", label: "PNG" },
@@ -348,7 +352,8 @@ export function SheetDialog() {
             </Field>
             <Field label="タイトル（任意）">
               <input
-                ref={titleRef}
+                data-title
+                aria-label="タイトル（任意）"
                 value={opt.title}
                 placeholder="例：どれがいいですか？"
                 onChange={(e) => set({ title: e.target.value })}
@@ -357,7 +362,7 @@ export function SheetDialog() {
               />
             </Field>
             <Field label="番号">
-              <Segmented value={opt.label} options={labels} onChange={(label) => set({ label })} />
+              <Segmented label="番号" value={opt.label} options={labels} onChange={(label) => set({ label })} />
             </Field>
             <Field label="画像の下に表示">
               <label className="flex items-center gap-2">
@@ -366,11 +371,11 @@ export function SheetDialog() {
               </label>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={opt.showInfo} onChange={(e) => set({ showInfo: e.target.checked })} />
-                サイズ・形式・容量
+                大きさ（px）・形式・容量
               </label>
             </Field>
             <Field label="列の数">
-              <select value={opt.columns} onChange={(e) => set({ columns: Number(e.target.value) })} className={selectClass}>
+              <select aria-label="列の数" value={opt.columns} onChange={(e) => set({ columns: Number(e.target.value) })} className={selectClass}>
                 <option value={0}>自動（{auto} 列）</option>
                 {Array.from({ length: Math.min(MAX_COLUMNS, Math.max(1, items.length)) }, (_, k) => (
                   <option key={k + 1} value={k + 1}>
@@ -381,7 +386,7 @@ export function SheetDialog() {
             </Field>
             {isHtml ? (
               <Field label="画像の大きさ">
-                <select value={opt.htmlImage} onChange={(e) => set({ htmlImage: Number(e.target.value) })} className={selectClass}>
+                <select aria-label="画像の大きさ" value={opt.htmlImage} onChange={(e) => set({ htmlImage: Number(e.target.value) })} className={selectClass}>
                   {SHEET_HTML_IMAGES.map((s) => (
                     <option key={s.px} value={s.px}>
                       {s.label}
@@ -391,14 +396,14 @@ export function SheetDialog() {
               </Field>
             ) : (
               <Field label="画像の幅">
-                <select value={opt.width} onChange={(e) => set({ width: Number(e.target.value) })} className={selectClass}>
+                <select aria-label="画像の幅" value={opt.width} onChange={(e) => set({ width: Number(e.target.value) })} className={selectClass}>
                   {SHEET_WIDTHS.map((w) => (
                     <option key={w} value={w}>
                       {w} px
                     </option>
                   ))}
                 </select>
-                <p className={`text-[11px] ${big ? "text-danger" : "text-dim"}`}>
+                <p className={`text-[11px] ${big ? "text-danger-ink" : "text-dim"}`}>
                   {layout.width} × {layout.height} px
                   {big && "：大きすぎます。列を増やすか幅を小さくしてください"}
                 </p>
@@ -406,6 +411,7 @@ export function SheetDialog() {
             )}
             <Field label="背景">
               <Segmented
+                label="背景"
                 value={opt.theme}
                 options={[
                   { value: "light", label: "白" },

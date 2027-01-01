@@ -19,6 +19,8 @@ export function RatingStars({
         <button
           key={n}
           title={`★${n}（キー ${n}）`}
+          aria-label={`評価 ★${n}`}
+          aria-pressed={n === value}
           onMouseEnter={() => setHover(n)}
           onClick={() => onChange(n === value ? 0 : n)}
           className="p-0.5 transition-transform hover:scale-125"

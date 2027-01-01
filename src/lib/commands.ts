@@ -70,7 +70,7 @@ import { checkForUpdate, openReleaseNotes } from "./update";
 import { COMPARE_ZOOM, currentFolderId, filterRowShown, listKinds, shelfShown, shownKinds, useStore, zoomLook } from "../store";
 import { ALL_KINDS, kindsNoun, rangeKinds } from "./kinds";
 import { useShortcutHelp } from "../components/ShortcutHelp";
-import { isMac } from "./shortcuts";
+import { comboText, isMac } from "./shortcuts";
 
 type S = ReturnType<typeof useStore.getState>;
 
@@ -690,6 +690,9 @@ export function command(id: string): Command {
   if (!c) throw new Error(`unknown command ${id}`);
   return c;
 }
+
+/** ツールチップなどに書く、コマンドのキー（"⌘⇧N" / "Ctrl+Shift+N"）。キーはここでしか決めない。 */
+export const keyText = (id: string) => comboText(command(id).keys![0]);
 
 /**
  * Whether a command applies to the list at all (rotate: images only): when

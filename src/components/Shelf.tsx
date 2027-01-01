@@ -205,7 +205,7 @@ export function Shelf() {
             ))}
           </div>
         )}
-        <p className="mt-2 text-dim/80">
+        <p className="mt-2 text-dim">
           一覧で選んで B キー、またはここへドラッグ。ドラッグで並べ替え、ダブルクリックか Space で大きく見ます。比較・まとめて出力・書き出しはこの順番で行います
         </p>
       </div>
@@ -333,6 +333,7 @@ function Chip({ item, n }: { item: Item; n: number }) {
       </span>
       <button
         title="シェルフから外す"
+        aria-label="シェルフから外す"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={() => removeFromShelf([item.id])}
         className="shrink-0 rounded p-0.5 text-dim hover:bg-ink/10 hover:text-fg"

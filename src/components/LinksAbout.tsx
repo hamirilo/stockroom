@@ -1,5 +1,6 @@
 // 「親子の紐づけとは」：設定の「親子の紐づけ」のページで、使い始める前に読む説明（docs/LINKS.md「説明ページ」）。
 // 無効のあいだはページの本文、有効にしたあとは設定の下に畳んで残す。
+import { buildHas } from "../lib/limits";
 import { Film, Folder, Image, LayoutList, Link2, Star, Tag } from "lucide-react";
 
 function Point({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
@@ -14,6 +15,9 @@ function Point({ icon, title, children }: { icon: React.ReactNode; title: string
   );
 }
 
+/** 例は、このビルドが扱う種類のもの（src/lib/limits.ts）。 */
+const VIDEO = buildHas("video");
+
 /** 親 1 つと子 3 つの小さな図。 */
 function Picture() {
   const child = (adopted: boolean) => (
@@ -26,9 +30,9 @@ function Picture() {
     <div className="flex flex-wrap items-center gap-4 rounded-lg border border-line bg-raised/60 p-4">
       <div className="flex flex-col items-center gap-1">
         <span className="flex h-14 w-20 items-center justify-center rounded-md border border-line bg-raised text-dim">
-          <Film size={20} />
+          {VIDEO ? <Film size={20} /> : <Image size={20} />}
         </span>
-        <span className="text-[11px] text-dim">親：投稿する動画</span>
+        <span className="text-[11px] text-dim">{VIDEO ? "親：投稿する動画" : "親：完成した画像"}</span>
       </div>
       <Link2 size={16} className="text-dim" aria-hidden />
       <div className="flex flex-col items-center gap-1">
@@ -37,11 +41,11 @@ function Picture() {
           {child(false)}
           {child(false)}
         </div>
-        <span className="text-[11px] text-dim">子：サムネイル案（★ は採用）</span>
+        <span className="text-[11px] text-dim">{VIDEO ? "子：サムネイル案（★ は採用）" : "子：別案や制作途中（★ は採用）"}</span>
       </div>
       <p className="min-w-48 flex-1 text-xs leading-relaxed text-dim">
         1 つのファイル（親）に、関係するファイル（子）を付けておきます。
-        ほかに、完成した画像に制作途中の画像を、動画に切り出した静止画を、など。
+        {VIDEO ? "ほかに、完成した画像に制作途中の画像を、動画に切り出した静止画を、など。" : "ほかに、元の写真に切り抜いた画像を、など。"}
       </p>
     </div>
   );
@@ -62,7 +66,7 @@ export function LinksAbout() {
           検索や絞り込みで子だけが当たったときは、親の行に「中に該当あり」と出ます
         </Point>
         <Point icon={<Star size={14} />} title="子の 1 つに「採用」の印">
-          サムネイル案のうち決めたもの、など。動画なら、採用した子を一覧のサムネイルにできます
+          {VIDEO ? "サムネイル案のうち決めたもの、など。動画なら、採用した子を一覧のサムネイルにできます" : "いくつかの案のうち決めたもの、など"}
         </Point>
       </div>
       <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs leading-relaxed sm:grid-cols-2">

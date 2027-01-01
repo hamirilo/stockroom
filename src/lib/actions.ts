@@ -20,7 +20,7 @@ import { openGuarded } from "./libraryLock";
 import { showHud } from "../components/ActionHud";
 import { warn } from "./log";
 import { notifyIfAway } from "./osNotify";
-import { isMac } from "./shortcuts";
+import { comboText, isMac } from "./shortcuts";
 
 const st = () => useStore.getState();
 
@@ -1121,7 +1121,7 @@ export async function pasteTags(ids: string[]) {
   const names = st().tagClipboard;
   if (!ids.length) return;
   if (!names.length) {
-    st().toast("コピーしたタグがありません（⌘⇧C でコピー）");
+    st().toast(`コピーしたタグがありません（${comboText("Mod+Shift+C")} でコピー）`);
     return;
   }
   if (!(await st().run(() => api.addTags(ids, names)))) return;

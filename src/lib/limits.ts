@@ -2,7 +2,7 @@
 // environment variables. The Rust side reads the same ones
 // (src-tauri/src/limits.rs); vite.config.ts lets the STOCKROOM_ ones through.
 // Unset, the build has everything.
-import { KINDS, type ItemKind } from "./api";
+import { KINDS, kindLabel, type ItemKind } from "./api";
 
 const env = import.meta.env;
 /** Set and not empty or "0". */
@@ -18,8 +18,14 @@ export const LIMITED_KINDS: readonly ItemKind[] | null = listed.length
   ? KINDS.map((k) => k.kind).filter((k) => listed.includes(k))
   : null;
 
+/** Kinds this build handles, in `KINDS` order. */
+export const BUILD_KINDS: readonly ItemKind[] = LIMITED_KINDS ?? KINDS.map((k) => k.kind);
+
 /** Whether this build handles `kind`. */
 export const buildHas = (kind: ItemKind) => !LIMITED_KINDS || LIMITED_KINDS.includes(kind);
+
+/** この build が扱う種類を並べた言い方（"画像・動画" / "画像"）。「選んだフォルダの◯◯を取り込む」のような説明に使う。 */
+export const buildKindsLabel = () => BUILD_KINDS.map(kindLabel).join("・");
 
 /** No browser extension and no Claude connection (`STOCKROOM_NO_CONNECT`). */
 export const NO_CONNECT = on(env.STOCKROOM_NO_CONNECT);

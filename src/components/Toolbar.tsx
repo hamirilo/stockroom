@@ -31,10 +31,10 @@ import {
 } from "../lib/actions";
 import { type Folder, type SimilarLevel, type SmartFolder, type Tag, type View } from "../lib/api";
 import { colorHex } from "../lib/colors";
-import { command } from "../lib/commands";
+import { command, keyText } from "../lib/commands";
 import { comboText } from "../lib/shortcuts";
 import { useMenu } from "./ContextMenu";
-import { activeConditions, filterRowShown, placeTotal, useStore } from "../store";
+import { activeConditions, filterRowShown, foldedChildren, placeTotal, useStore } from "../store";
 import { composing } from "../lib/ime";
 import { FilterRow } from "./FilterRow";
 import { ViewPopover } from "./ViewMenu";
@@ -79,8 +79,12 @@ export function Toolbar() {
   const search = useStore((s) => s.search);
   const setSearch = useStore((s) => s.setSearch);
   const tags = useStore((s) => s.tags);
-  // Number of images (with tag grouping an image can be listed more than once).
-  const count = useStore((s) => s.rawItems.length);
+  const items = useStore((s) => s.items);
+  const rawItems = useStore((s) => s.rawItems);
+  // Number of images (with tag grouping an image can be listed more than once). Not the parents that are
+  // here only for a matching child, so it is the sidebar's number (docs/LINKS.md「件数」).
+  const count = useMemo(() => rawItems.filter((i) => !i.viaChild).length, [rawItems]);
+  const folded = useMemo(() => foldedChildren({ items, rawItems }), [items, rawItems]);
   const view = useStore((s) => s.view);
   const folders = useStore((s) => s.folders);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
@@ -113,15 +117,15 @@ export function Toolbar() {
           controls on the left; the thumbnail size, the filter row's switch, "表示",
           the appearance, the search box and the details panel on the right. It
           folds by toolbar width (container queries, docs/UI.md「畳む順番」) and
-          stacks into two only at @xl. */}
-      <div className="flex items-center gap-x-3 gap-y-2 py-2 @max-xl:flex-col @max-xl:items-stretch">
+          stacks into two only below 38rem. */}
+      <div className="flex items-center gap-x-3 gap-y-2 py-2 @max-[38rem]:flex-col @max-[38rem]:items-stretch">
         {/* Sized to its content; short of room this view's controls give way
             first, then the title (never the count). */}
         <div className="flex min-w-0 items-center gap-2">
           {/* 隠すボタンはサイドバーの上端にある（Sidebar.tsx）。閉じているあいだだけ、開くボタンをここに出す。 */}
           {!sidebarOpen && (
             <button
-              title="サイドバーを表示（Tab / ⌘⌥1）"
+              title={`サイドバーを表示（Tab / ${comboText("Mod+Alt+1")}）`}
               aria-label="サイドバーを表示"
               onClick={toggleSidebar}
               className="-ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-accent hover:bg-ink/5"
@@ -145,43 +149,55 @@ export function Toolbar() {
             {/* 選んでいる件数は選択バーに出す（docs/MENUS.md §7）。ここはいつも一覧の件数。 */}
             <span
               className={`shrink-0 text-xs font-normal tabular-nums ${total !== null ? "text-accent" : "text-dim"}`}
-              title={total !== null ? `絞り込み中（条件 ${conditions} 個）` : undefined}
+              title={
+                [
+                  total !== null && `絞り込み中（条件 ${conditions} 個）`,
+                  folded > 0 && `閉じた紐づけの中の ${folded} 件も数えています（▸ で開くと一覧に出ます）`,
+                ]
+                  .filter(Boolean)
+                  .join("。") || undefined
+              }
             >
               {total !== null ? `${count} / ${total} 件` : `${count} 件`}
             </span>
           </h1>
           {/* This view's own controls, right of the title: what is right of
               them stays put when the view changes (docs/UI.md). */}
-          <div className="flex min-w-0 items-center gap-3 text-xs">
+          <div className="flex min-w-0 items-center gap-3 text-xs @max-5xl:gap-2">
             <ViewControls />
           </div>
           <div className="flex-1" />
-          <InspectorToggle className="hidden @max-xl:flex" />
+          <InspectorToggle className="hidden @max-[38rem]:flex" />
         </div>
         {/* Never squeezed (they would run into the title): the title gives way instead. */}
         <div className="flex flex-1 shrink-0 items-center justify-end gap-2">
           <ThumbSize />
           <FilterToggle />
           <ViewPopover />
-          <label
-            title={SEARCH_HELP}
-            className="flex h-8 min-w-40 shrink basis-60 @max-[50rem]:min-w-32 items-center gap-2 rounded-md border border-transparent bg-ink/7 px-2 focus-within:border-accent @max-[50rem]:basis-40 @max-xl:min-w-0 @max-xl:flex-1"
-          >
-            <Search size={14} className="shrink-0 text-dim" />
-            <input
-              id="search"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => e.key === "Escape" && !composing(e) && (setText(""), e.currentTarget.blur())}
-              placeholder="検索（-除外 / OR）"
-              className="w-0 min-w-0 flex-1 bg-transparent outline-none placeholder:text-dim"
-            />
-            {/* Hidden while empty, its room kept (docs/UI.md). */}
-            <button onClick={() => setText("")} className={`text-dim hover:text-fg ${text ? "" : "invisible"}`}>
-              <X size={14} />
-            </button>
-          </label>
-          <InspectorToggle className="flex @max-xl:hidden" />
+          {/* 幅はツールバーの幅だけで決める：表示を移っても、左の大きさ・絞り込み・表示が動かない（docs/UI.md）。
+              狭いときは、入力しているあいだだけ左へ重ねて広げる（隣は動かさない）。 */}
+          <div className="relative h-8 w-60 shrink-0 @max-[62rem]:w-38 @max-[55rem]:w-24 @max-[38rem]:w-auto @max-[38rem]:min-w-0 @max-[38rem]:flex-1">
+            <label
+              title={SEARCH_HELP}
+              className="absolute inset-y-0 right-0 flex w-full items-center gap-2 rounded-md border border-transparent bg-ink/7 px-2 focus-within:z-10 focus-within:border-accent focus-within:bg-field @max-[55rem]:focus-within:w-40 @max-[38rem]:focus-within:w-full"
+            >
+              <Search size={14} className="shrink-0 text-dim" />
+              <input
+                id="search"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && !composing(e) && (setText(""), e.currentTarget.blur())}
+                aria-label="検索（名前・メモ・タグ）"
+                placeholder="検索"
+                className="w-0 min-w-0 flex-1 bg-transparent outline-none placeholder:text-dim"
+              />
+              {/* Hidden while empty, its room kept (docs/UI.md). */}
+              <button title="検索を消す" aria-label="検索を消す" onClick={() => setText("")} className={`text-dim hover:text-fg ${text ? "" : "invisible"}`}>
+                <X size={14} />
+              </button>
+            </label>
+          </div>
+          <InspectorToggle className="flex @max-[38rem]:hidden" />
         </div>
       </div>
       {/* The conditions, only while the user has the row open (or a smart
@@ -233,7 +249,7 @@ function ViewControls() {
       <button
         title="ゴミ箱を空にする"
         onClick={emptyTrash}
-        className={`${viewAction} border border-danger/60 text-danger hover:bg-danger/10`}
+        className={`${viewAction} border border-danger/60 text-danger-ink hover:bg-danger/10`}
       >
         <Trash2 size={14} /> <span className="@max-5xl:hidden">ゴミ箱を空にする</span>
       </button>
@@ -361,7 +377,7 @@ function ThumbSize() {
   const tip = off ? "サムネイルの大きさ（リストでは使えません）" : undefined;
   return (
     <div className="flex shrink-0 items-center" title={tip}>
-      <button disabled={off} title={tip ?? "縮小（⌘-）"} onClick={() => zoom("view.zoomOut")} className={step}>
+      <button disabled={off} title={tip ?? `縮小（${keyText("view.zoomOut")}）`} aria-label="サムネイルを縮小" onClick={() => zoom("view.zoomOut")} className={step}>
         <Minus size={13} />
       </button>
       <Slider
@@ -371,10 +387,11 @@ function ThumbSize() {
         value={thumbSize}
         disabled={off}
         onChange={(e) => setThumbSize(Number(e.target.value))}
-        title={tip ?? "サムネイルの大きさ（⌘+ / ⌘-）"}
-        className="mx-1 w-24 disabled:off @max-[44rem]:hidden"
+        title={tip ?? `サムネイルの大きさ（${keyText("view.zoomIn")} / ${keyText("view.zoomOut")}）`}
+        aria-label="サムネイルの大きさ"
+        className="mx-1 w-24 disabled:off @max-[52rem]:hidden"
       />
-      <button disabled={off} title={tip ?? "拡大（⌘+）"} onClick={() => zoom("view.zoomIn")} className={step}>
+      <button disabled={off} title={tip ?? `拡大（${keyText("view.zoomIn")}）`} aria-label="サムネイルを拡大" onClick={() => zoom("view.zoomIn")} className={step}>
         <Plus size={13} />
       </button>
     </div>
@@ -393,7 +410,7 @@ function FilterToggle() {
   const toggle = useStore((s) => s.toggleFilterRow);
   const title = locked
     ? "スマートフォルダの条件を表示中"
-    : `絞り込みの行を${shown ? "閉じる" : "開く"}（⌘⇧F で条件へ）${n ? `。条件 ${n} 個` : ""}`;
+    : `絞り込みの行を${shown ? "閉じる" : "開く"}（${keyText("edit.filter")} で条件へ）${n ? `。条件 ${n} 個` : ""}`;
   return (
     <button
       title={title}
@@ -405,7 +422,7 @@ function FilterToggle() {
       }`}
     >
       <ListFilter size={15} />
-      <span className="@max-[50rem]:hidden">絞り込み</span>
+      <span className="@max-[44.5rem]:hidden">絞り込み</span>
       {n > 0 && <span className="font-medium tabular-nums">{n}</span>}
       <ChevronDown size={13} className={`transition-transform ${shown ? "rotate-180" : ""} ${n ? "" : "text-dim"}`} />
     </button>
@@ -418,7 +435,8 @@ function InspectorToggle({ className }: { className: string }) {
   const toggleInspector = useStore((s) => s.toggleInspector);
   return (
     <button
-      title={`詳細パネルを${inspectorOpen ? "閉じる" : "開く"}（⌘/Ctrl+I）`}
+      title={`詳細パネルを${inspectorOpen ? "閉じる" : "開く"}（${keyText("view.inspector")}）`}
+      aria-label={`詳細パネルを${inspectorOpen ? "閉じる" : "開く"}`}
       onClick={toggleInspector}
       className={`h-8 w-8 shrink-0 items-center justify-center rounded-md ghost ${className} ${
         inspectorOpen ? "" : "text-accent"
@@ -472,6 +490,7 @@ function SimilarLevelControl() {
           <button
             key={l.key}
             title={l.hint}
+            aria-pressed={level === l.key}
             onClick={() => setLevel(l.key)}
             className={`rounded px-2.5 whitespace-nowrap ${
               level === l.key ? "thumb font-medium" : "text-fg/85 hover:bg-hover hover:text-fg"

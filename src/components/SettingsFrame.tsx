@@ -4,11 +4,13 @@
 // - pages on the left (only when there are two or more), the page on the right
 // - changes are saved as they are made; there is no "保存" button
 // - Esc or a click outside closes it; ↑ / ↓ on the page list move between pages;
-//   Tab stays inside, and focus goes back where it was when it closes
+//   Tab stays inside, and focus goes back where it was when it closes (lib/useDialog.ts, shared with
+//   the other dialogs)
 // - an on/off setting is a row with a switch on the right; a choice of a few
 //   is a list of radio rows; rows are grouped in sections with a heading
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useDialog } from "../lib/useDialog";
 
 export interface SettingsPage<T extends string = string> {
   id: T;
@@ -25,8 +27,6 @@ export interface SettingsGroup<T extends string = string> {
 
 const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
 
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
-
 export function SettingsFrame<T extends string>({
   groups,
   page,
@@ -40,20 +40,14 @@ export function SettingsFrame<T extends string>({
   onClose: () => void;
   children: ReactNode;
 }) {
-  const box = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  // Focus into the dialog, Tab kept inside, and back to what had it when it closes.
+  const dialog = useDialog({ labelledBy: titleId, first: '[aria-current="page"]' });
+  const box = dialog.ref;
   const pages = groups.flatMap((g) => g.pages);
   const current = pages.find((p) => p.id === page);
   const withNav = pages.length > 1;
-
-  // Focus into the dialog, and back to what had it when it closes.
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    const first = box.current?.querySelector<HTMLElement>('[aria-current="page"]') ?? box.current;
-    first?.focus();
-    return () => before?.focus?.();
-  }, []);
 
   // A page starts at its top.
   useEffect(() => {
@@ -66,18 +60,6 @@ export function SettingsFrame<T extends string>({
         e.preventDefault();
         e.stopImmediatePropagation();
         onClose();
-      } else if (e.key === "Tab" && box.current) {
-        // Keep Tab inside the dialog.
-        const all = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
-        if (all.length === 0) return;
-        const i = all.indexOf(document.activeElement as HTMLElement);
-        if (e.shiftKey && i <= 0) {
-          e.preventDefault();
-          all[all.length - 1].focus();
-        } else if (!e.shiftKey && i === all.length - 1) {
-          e.preventDefault();
-          all[0].focus();
-        }
       }
     };
     window.addEventListener("keydown", onKey, true);
@@ -100,17 +82,11 @@ export function SettingsFrame<T extends string>({
       onPointerDown={onClose}
     >
       <div
-        ref={box}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
+        {...dialog}
         // A fixed height with pages, so switching them doesn't resize the dialog.
         className={`flex max-w-[94vw] animate-zoom-in overflow-hidden rounded-xl border border-line bg-panel shadow-2xl shadow-black/50 ${
           withNav ? "h-[min(620px,88vh)] w-[760px]" : "max-h-[88vh] w-[560px]"
         }`}
-        // Focus rests on the dialog itself; that isn't worth a ring.
-        style={{ outline: "none" }}
         onPointerDown={(e) => e.stopPropagation()}
       >
         {withNav && (
@@ -124,7 +100,7 @@ export function SettingsFrame<T extends string>({
                     <div className="truncate text-[11px] font-semibold text-dim" title={g.title}>
                       {g.title}
                     </div>
-                    {g.sub && <div className="text-[10px] text-dim/70">{g.sub}</div>}
+                    {g.sub && <div className="text-[10px] text-dim">{g.sub}</div>}
                   </div>
                 )}
                 {g.pages.map((p) => (

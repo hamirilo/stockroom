@@ -17,9 +17,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { openSelection, orient, setRating, toggleFavorite, togglePinned, toggleTray } from "../lib/actions";
 import { formatBytes, sizeLabel, orientTransform, type Item } from "../lib/api";
 import { colorHex } from "../lib/colors";
+import { keyText } from "../lib/commands";
+import { onKeyboardControl } from "../lib/focus";
 import { folderPaths } from "../lib/grouping";
+import { comboText } from "../lib/shortcuts";
 import { dragRegion } from "../lib/titleBar";
-import { useStore } from "../store";
+import { useDialog } from "../lib/useDialog";
+import { foldedChildren, useStore } from "../store";
 import { VideoView } from "../features/videos/VideoView";
 import { FlagButtons } from "./Inspector";
 import { RatingStars } from "./RatingStars";
@@ -62,6 +66,9 @@ export function Viewer() {
   const suppressClick = useRef(false);
 
   const open = item !== undefined;
+  const dialog = useDialog({ label: "ビューア", isOpen: open });
+  const rawItems = useStore((s) => s.rawItems);
+  const folded = useMemo(() => (open ? foldedChildren({ items, rawItems }) : 0), [open, items, rawItems]);
   // Videos get their own body instead of the zoomable image.
   const isImage = item?.kind === "image";
   useEffect(() => setZoom("fit"), [item?.id]);
@@ -150,6 +157,8 @@ export function Viewer() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as Element).closest?.("input, textarea, select")) return;
       if (useStore.getState().settingsTab) return;
+      // キーボードでボタンへ移っているときの Enter・Space は、そのボタンのもの。
+      if ((e.key === "Enter" || e.key === " ") && e.target !== dialog.ref.current && onKeyboardControl(e.target)) return;
       const mod = e.metaKey || e.ctrlKey;
       // Ratings: 0-5, Shift+number rates and moves on.
       const digit = /^(Digit|Numpad)([0-5])$/.exec(e.code);
@@ -254,7 +263,7 @@ export function Viewer() {
   const sideways = item.rotation % 2 === 1;
 
   return (
-    <div className={`fixed inset-0 z-40 flex animate-fade-in flex-col bg-stage text-fg`}>
+    <div {...dialog} className="fixed inset-0 z-40 flex animate-fade-in flex-col bg-stage text-fg">
       {!bare && (
         <div
           {...dragRegion(true)}
@@ -264,41 +273,43 @@ export function Viewer() {
           style={{ paddingLeft: "max(1rem, var(--traffic-lights))", minHeight: "calc(var(--titlebar) + 8px)" }}
         >
           <span className="min-w-0 flex-1 truncate">{item.name}</span>
-          <span className="text-xs text-ink/40 tabular-nums">
+          <span className="text-xs text-dim tabular-nums">
             {sizeLabel(item)}
           </span>
           {item.kind === "video" && (
-            <button className={tool} title="既定のアプリで開く" onClick={() => openSelection([item.id])}>
+            <button className={tool} title="既定のアプリで開く" aria-label="既定のアプリで開く" onClick={() => openSelection([item.id])}>
               <ExternalLink size={15} />
             </button>
           )}
           {isImage && (
             <>
               <div className="flex items-center gap-1">
-                <button className={tool} title="左に回転（⌘⇧L）" onClick={() => orient([item.id], "rotateCcw", { quiet: true })}>
+                <button className={tool} title={`左に回転（${keyText("item.rotateCcw")}）`} aria-label="左に回転" onClick={() => orient([item.id], "rotateCcw", { quiet: true })}>
                   <RotateLeft size={15} />
                 </button>
-                <button className={tool} title="右に回転（⌘⇧R）" onClick={() => orient([item.id], "rotateCw", { quiet: true })}>
+                <button className={tool} title={`右に回転（${keyText("item.rotateCw")}）`} aria-label="右に回転" onClick={() => orient([item.id], "rotateCw", { quiet: true })}>
                   <RotateRight size={15} />
                 </button>
               </div>
               <div className="flex items-center gap-1">
-                <button className={tool} title="縮小（⌘-）" onClick={() => zoomTo(scale / STEP)}>
+                <button className={tool} title={`縮小（${keyText("view.zoomOut")}）`} aria-label="縮小" onClick={() => zoomTo(scale / STEP)}>
                   <Minus size={16} />
                 </button>
                 <button
                   className="w-14 rounded px-1 text-center text-xs tabular-nums hover:bg-ink/10"
-                  title="実寸（⌘0）"
+                  title={`実寸（${comboText("Mod+0")}）`}
+                  aria-label={`${Math.round(scale * 100)}%（押すと実寸）`}
                   onClick={() => zoomTo(1)}
                 >
                   {Math.round(scale * 100)}%
                 </button>
-                <button className={tool} title="拡大（⌘+）" onClick={() => zoomTo(scale * STEP)}>
+                <button className={tool} title={`拡大（${keyText("view.zoomIn")}）`} aria-label="拡大" onClick={() => zoomTo(scale * STEP)}>
                   <Plus size={16} />
                 </button>
                 <button
                   className={`${tool} ${zoom === "fit" ? "text-accent" : ""}`}
-                  title="全体を表示（⌘9）"
+                  title={`全体を表示（${comboText("Mod+9")}）`}
+                  aria-label="全体を表示"
                   onClick={() => setZoom("fit")}
                 >
                   <Maximize size={15} />
@@ -306,21 +317,24 @@ export function Viewer() {
               </div>
             </>
           )}
-          <span className="tabular-nums text-ink/50">
+          <span
+            className="tabular-nums text-dim"
+            title={folded ? `一覧に出ている ${items.length} 件の中の順番。閉じた紐づけの中の ${folded} 件は含みません（▸ で開くと入ります）` : undefined}
+          >
             {index + 1} / {items.length}
           </span>
           <div className="flex items-center gap-1">
-            <button className={toggle(showStrip)} title="前後のサムネイル（T）" onClick={toggleStrip}>
+            <button className={toggle(showStrip)} title="前後のサムネイル（T）" aria-label="前後のサムネイル" aria-pressed={showStrip} onClick={toggleStrip}>
               <GalleryHorizontal size={16} />
             </button>
-            <button className={toggle(showInfo)} title="詳細（I）" onClick={toggleInfo}>
+            <button className={toggle(showInfo)} title="詳細（I）" aria-label="詳細" aria-pressed={showInfo} onClick={toggleInfo}>
               <Info size={16} />
             </button>
-            <button className={tool} title="画像のみ表示（H）" onClick={toggleBare}>
+            <button className={tool} title="画像のみ表示（H）" aria-label="画像のみ表示" onClick={toggleBare}>
               <Focus size={16} />
             </button>
           </div>
-          <button className="rounded p-1 hover:bg-ink/10" onClick={() => openViewer(null)}>
+          <button title="閉じる（Esc）" aria-label="閉じる" className="rounded p-1 hover:bg-ink/10" onClick={() => openViewer(null)}>
             <X size={18} />
           </button>
         </div>
@@ -370,10 +384,12 @@ export function Viewer() {
           )}
           {!bare && (
             <>
-              <button className={`${nav} left-4`} disabled={index === 0} onClick={() => show(index - 1)}>
+              <button title="前（←）" aria-label="前" className={`${nav} left-4`} disabled={index === 0} onClick={() => show(index - 1)}>
                 <ChevronLeft size={24} />
               </button>
               <button
+                title="次（→）"
+                aria-label="次"
                 className={`${nav} right-4`}
                 disabled={index === items.length - 1}
                 onClick={() => show(index + 1)}
@@ -433,7 +449,7 @@ function Details({ item, items }: { item: Item; items: Item[] }) {
     () => (item.folderId ? folderPaths(folders).find((f) => f.folder.id === item.folderId) : undefined),
     [folders, item.folderId],
   );
-  const label = "mb-1.5 text-[11px] font-semibold text-ink/45";
+  const label = "mb-1.5 text-[11px] font-semibold text-dim";
   return (
     <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l border-ink/10 bg-ink/5 p-4 text-sm text-ink/85 animate-fade-in">
       <div>
@@ -441,15 +457,15 @@ function Details({ item, items }: { item: Item; items: Item[] }) {
           {item.name}
         </div>
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-ink/70">
-          <dt className="text-ink/45">{item.kind === "image" || item.kind === "video" ? "サイズ" : "種類"}</dt>
+          <dt className="text-dim">{item.kind === "image" || item.kind === "video" ? "大きさ（px）" : "種類"}</dt>
           <dd className="tabular-nums">
             {sizeLabel(item)}
           </dd>
-          <dt className="text-ink/45">形式</dt>
+          <dt className="text-dim">形式</dt>
           <dd>
             {item.ext.toUpperCase()} · {formatBytes(item.size)}
           </dd>
-          <dt className="text-ink/45">追加日</dt>
+          <dt className="text-dim">追加日</dt>
           <dd>{new Date(item.importedAt).toLocaleString("ja-JP")}</dd>
         </dl>
       </div>
@@ -463,7 +479,7 @@ function Details({ item, items }: { item: Item; items: Item[] }) {
       <div>
         <div className={label}>タグ</div>
         {itemTags.length === 0 ? (
-          <span className="text-xs text-ink/45">なし</span>
+          <span className="text-xs text-dim">なし</span>
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {itemTags.map((t) => {
@@ -485,11 +501,11 @@ function Details({ item, items }: { item: Item; items: Item[] }) {
         <div className={label}>フォルダ</div>
         {folder ? (
           <span className="flex items-center gap-1.5 text-xs">
-            <FolderIcon size={12} className="shrink-0 text-ink/45" />
+            <FolderIcon size={12} className="shrink-0 text-dim" />
             <span className="truncate">{folder.path}</span>
           </span>
         ) : (
-          <span className="text-xs text-ink/45">未分類</span>
+          <span className="text-xs text-dim">未分類</span>
         )}
       </div>
       <div>
@@ -497,15 +513,16 @@ function Details({ item, items }: { item: Item; items: Item[] }) {
         {item.note.trim() ? (
           <p className="text-xs whitespace-pre-wrap text-ink/75">{item.note}</p>
         ) : (
-          <span className="text-xs text-ink/45">なし</span>
+          <span className="text-xs text-dim">なし</span>
         )}
       </div>
-      <p className="mt-auto pt-2 text-[11px] leading-5 text-ink/35">
+      <p className="mt-auto pt-2 text-[11px] leading-5 text-dim">
         1〜5 で評価、0 で解除、Shift+数字で評価して次へ
         <br />F お気に入り / P ピン留め / I 詳細 / T サムネイル / H 画像のみ
         {item.kind === "image" && (
           <>
-            <br />⌘⇧L / ⌘⇧R 左右に回転
+            <br />
+            {keyText("item.rotateCcw")} / {keyText("item.rotateCw")} 左右に回転
           </>
         )}
       </p>
@@ -566,6 +583,7 @@ function Strip({ items, index, onPick }: { items: Item[]; index: number; onPick:
               key={`${it.id}:${i}`}
               onClick={() => onPick(i)}
               title={it.name}
+              aria-current={current || undefined}
               className={`absolute top-3 overflow-hidden rounded-md bg-ink/5 transition-[opacity,transform] duration-150 ${
                 current ? "ring-2 ring-accent" : "opacity-55 hover:opacity-100"
               }`}

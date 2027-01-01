@@ -62,6 +62,7 @@ import { LibrarySwitcher } from "./LibrarySwitcher";
 import { startPointerDrag } from "./DragLayer";
 import { SHORTCUT_HELP_KEY, useShortcutHelp } from "./ShortcutHelp";
 import { colorHex } from "../lib/colors";
+import { keyText } from "../lib/commands";
 import { comboText } from "../lib/shortcuts";
 import { composing } from "../lib/ime";
 import { dragRegion } from "../lib/titleBar";
@@ -181,7 +182,7 @@ function Row({
       {count !== undefined && (
         <span
           key={`count-${flash ?? ""}`}
-          className={`text-xs tabular-nums ${over ? "text-white" : count === 0 ? "text-dim/50" : "text-dim"} ${flash !== null ? "animate-pop" : ""} ${
+          className={`text-xs tabular-nums ${over ? "text-white" : active ? "text-fg" : "text-dim"} ${flash !== null ? "animate-pop" : ""} ${
             onContextMenu ? "group-hover:hidden" : ""
           }`}
         >
@@ -452,11 +453,11 @@ function FolderTree() {
       title="フォルダ"
       hideId="section:folders"
       menu={[
-        { label: "フォルダを作成", hint: "⌘⇧N", onClick: () => create(null) },
+        { label: "フォルダを作成", hint: keyText("folder.new"), onClick: () => create(null) },
         { label: "最上位のフォルダを名前順に並べ替え", onClick: () => sortFoldersByName(null) },
       ]}
       action={
-        <button title="フォルダを作成（⌘⇧N）" className="text-dim hover:text-fg" onClick={() => create(null)}>
+        <button title={`フォルダを作成（${keyText("folder.new")}）`} aria-label="フォルダを作成" className="text-dim hover:text-fg" onClick={() => create(null)}>
           <FolderPlus size={15} />
         </button>
       }
@@ -534,7 +535,8 @@ function SmartFolderList() {
       hideId="section:smart"
       action={
         <button
-          title={hasConditions ? "今の条件をスマートフォルダとして保存（⌘⇧⌥N）" : "スマートフォルダを作成（⌘⇧⌥N）"}
+          title={`${hasConditions ? "今の条件をスマートフォルダとして保存" : "スマートフォルダを作成"}（${keyText("smart.new")}）`}
+          aria-label="スマートフォルダを作成"
           className="text-dim hover:text-fg"
           onClick={() => createSmartFolder()}
         >
@@ -617,7 +619,7 @@ function AppearanceRow() {
             <button
               key={a.key}
               aria-pressed={on}
-              title={`${a.label}（⌘/Ctrl+Shift+D で次へ）`}
+              title={`${a.label}（${keyText("view.appearance")} で次へ）`}
               aria-label={a.label}
               onClick={() => useStore.getState().saveAppSettings({ appearance: a.key })}
               className={`flex w-7 items-center justify-center rounded ${on ? "thumb" : "text-fg/85 hover:bg-hover hover:text-fg"}`}
@@ -636,7 +638,7 @@ function SidebarHide({ className }: { className: string }) {
   const toggle = useStore((s) => s.toggleSidebar);
   return (
     <button
-      title="サイドバーを隠す（Tab / ⌘⌥1）"
+      title={`サイドバーを隠す（Tab / ${comboText("Mod+Alt+1")}）`}
       aria-label="サイドバーを隠す"
       onClick={toggle}
       className={`${className} h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim hover:bg-ink/5 hover:text-fg`}

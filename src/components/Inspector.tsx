@@ -139,6 +139,7 @@ export function TagInput({
         }}
         autoFocus={autoFocus}
         placeholder="タグを追加（Enter）"
+        aria-label="タグを追加"
         className="h-8 w-full rounded-md border border-edge bg-bg px-2 outline-none focus:border-accent"
       />
       {open && suggestions.length > 0 && (
@@ -380,6 +381,7 @@ function Chip({
  */
 function SavedText({
   id,
+  label,
   value,
   onSave,
   multiline,
@@ -388,6 +390,8 @@ function SavedText({
   placeholder,
 }: {
   id?: string;
+  /** 読み上げの名前（見出しは付けずに置くので）。 */
+  label: string;
   value: string;
   onSave: (v: string) => void;
   multiline?: boolean;
@@ -410,6 +414,7 @@ function SavedText({
   );
   const props = {
     id,
+    "aria-label": label,
     value: v,
     placeholder,
     className,
@@ -674,11 +679,11 @@ export function Inspector() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 *:shrink-0">
       {single ? (
         <>
           <div
-            className="flex aspect-square items-center justify-center overflow-hidden rounded-lg bg-raised"
+            className="flex aspect-square shrink-0 items-center justify-center overflow-hidden rounded-lg bg-raised"
             onContextMenu={previewMenu}
           >
             <img
@@ -694,6 +699,7 @@ export function Inspector() {
           <SavedText
             key={single.id + ":name"}
             id="inspector-name"
+            label="名前"
             wrap
             value={single.name}
             onSave={(v) => run(() => api.renameItem(single.id, v))}
@@ -717,7 +723,7 @@ export function Inspector() {
         <>
           {/* 1 件のときと同じ正方形にして、下の評価と印の行の位置をそろえる。 */}
           <div
-            className="relative grid aspect-square grid-cols-2 grid-rows-2 gap-0.5 overflow-hidden rounded-lg bg-raised"
+            className="relative grid aspect-square shrink-0 grid-cols-2 grid-rows-2 gap-0.5 overflow-hidden rounded-lg bg-raised"
             onContextMenu={previewMenu}
           >
             {picked.slice(0, 4).map((i) => (
@@ -802,6 +808,7 @@ export function Inspector() {
           <div className="px-1">
             <SavedText
               key={single.id + ":note"}
+              label="メモ"
               multiline
               value={single.note}
               placeholder="メモを入力"
@@ -838,14 +845,14 @@ export function Inspector() {
       <Heading title="ファイル情報" />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-1 text-xs">
         {single ? (
-          // 1 行に 1 つ。名前は Finder に合わせ、容量は「サイズ」、縦横のピクセル数は「大きさ」。
-          // ファイルについて（形式・サイズ）→ 中身について（大きさ・再生時間・映像…）→ 追加日。
+          // 1 行に 1 つ。ファイルの重さは「容量」、縦横のピクセル数は「大きさ（px）」（docs/UI.md「用語」）。
+          // ファイルについて（形式・容量）→ 中身について（大きさ・再生時間・映像…）→ 追加日。
           <>
             <dt className="text-dim">形式</dt>
             <dd>{single.ext.toUpperCase()}</dd>
-            <dt className="text-dim">サイズ</dt>
+            <dt className="text-dim">容量</dt>
             <dd className="tabular-nums">{formatBytes(single.size)}</dd>
-            <dt className="text-dim">大きさ</dt>
+            <dt className="text-dim">大きさ（px）</dt>
             <dd className="tabular-nums">{single.width ? `${single.width} × ${single.height}` : "不明"}</dd>
             {single.kind === "video" && single.durationMs != null && (
               <>
@@ -874,7 +881,7 @@ export function Inspector() {
           <>
             <dt className="text-dim">種類</dt>
             <dd>{byKind.join(" · ")}</dd>
-            <dt className="text-dim">合計サイズ</dt>
+            <dt className="text-dim">合計の容量</dt>
             <dd className="tabular-nums">{totalSize}</dd>
             <dt className="text-dim">追加日</dt>
             <dd className="tabular-nums">{dateRange}</dd>

@@ -7,7 +7,8 @@ import { Heart, Minus, Plus, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { removeFromShelf, setRating } from "../lib/actions";
 import { api, formatBytes, orientTransform, sizeLabel, type Item } from "../lib/api";
-import { runKey } from "../lib/commands";
+import { keyText, runKey } from "../lib/commands";
+import { comboText } from "../lib/shortcuts";
 import { composing } from "../lib/ime";
 import { COMPARE_ZOOM as ZOOM, type CompareLook as Look, useStore, WHOLE_LOOK as WHOLE, zoomLook } from "../store";
 import { RatingStars } from "./RatingStars";
@@ -125,7 +126,7 @@ export function ImageCompare() {
       ? `シェルフの先頭の ${IMAGE_COMPARE_MAX} 件を並べています`
       : others > 0
         ? `画像以外の ${others} 件は並べません`
-        : "Option / Ctrl ＋ホイール・クリックで拡大。どれかを動かすと、すべて同じ場所へ動きます";
+        : `${comboText("Alt+Wheel")}・クリックで拡大。どれかを動かすと、すべて同じ場所へ動きます`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -156,17 +157,17 @@ export function ImageCompare() {
         </div>
         <div className="flex shrink-0 items-center">
           <span className="mr-1 text-dim">拡大</span>
-          <button title="縮小（⌘-）" disabled={look.k <= ZOOM.min} onClick={() => zoomBy(1 / ZOOM.step)} className={step}>
+          <button title={`縮小（${keyText("view.zoomOut")}）`} aria-label="縮小" disabled={look.k <= ZOOM.min} onClick={() => zoomBy(1 / ZOOM.step)} className={step}>
             <Minus size={13} />
           </button>
           <span className="w-12 text-center tabular-nums" title="全体を枠に収めたときに対する倍率">
             ×{look.k < 10 ? look.k.toFixed(1) : Math.round(look.k)}
           </span>
-          <button title="拡大（⌘+）" disabled={look.k >= ZOOM.max} onClick={() => zoomBy(ZOOM.step)} className={step}>
+          <button title={`拡大（${keyText("view.zoomIn")}）`} aria-label="拡大" disabled={look.k >= ZOOM.max} onClick={() => zoomBy(ZOOM.step)} className={step}>
             <Plus size={13} />
           </button>
           <button
-            title="全体を表示（⌘0）"
+            title={`全体を表示（${comboText("Mod+0")}）`}
             disabled={look.k === 1}
             onClick={() => setLook(WHOLE)}
             className="ml-1 h-6 rounded-md px-2 text-dim ghost enabled:hover:text-fg disabled:off"
@@ -314,6 +315,7 @@ function Frame({
           </span>
           <button
             title={item.favorite ? "お気に入りから外す" : "お気に入りに追加"}
+            aria-label={item.favorite ? "お気に入りから外す" : "お気に入りに追加"}
             onClick={() => useStore.getState().run(() => api.setFavorite([item.id], !item.favorite))}
             className={`shrink-0 rounded p-0.5 hover:bg-black/10 ${item.favorite ? "text-pink-400" : dim}`}
           >
@@ -321,6 +323,7 @@ function Frame({
           </button>
           <button
             title="比較とシェルフから外す"
+            aria-label="比較とシェルフから外す"
             onClick={() => removeFromShelf([item.id])}
             className={`shrink-0 rounded p-0.5 ${dim} hover:bg-black/10 hover:text-current`}
           >
