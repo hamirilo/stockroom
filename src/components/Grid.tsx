@@ -29,7 +29,7 @@ import {
   openSelectionWith,
 } from "../lib/actions";
 import { command, isEnabled, keyText, runKey } from "../lib/commands";
-import { onKeyboardControl } from "../lib/focus";
+import { arrowTarget, onKeyboardControl, rememberFocus, usingKeyboard } from "../lib/focus";
 import { applicable, commandIcon, commandItem } from "../lib/menuItems";
 import {
   api,
@@ -165,6 +165,7 @@ function LinkMark({ item, inline = false }: { item: Item; inline?: boolean }) {
   const title = `${open ? "紐づけた項目を閉じる" : "紐づけた項目を開く"}（${n} 件${item.viaChild ? "。この親自体は条件に合いません" : ""}。${comboText("Alt+Click")}ですべて）`;
   return (
     <button
+      tabIndex={-1}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       // ⌥-click: every parent of the list, as in Finder.
@@ -276,6 +277,7 @@ function FlagOverlay({ item }: { item: Item }) {
   return (
     <>
       <button
+        tabIndex={-1}
         onPointerDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={() => toggleFavorite([item.id], { quiet: true })}
@@ -300,6 +302,7 @@ function FlagOverlay({ item }: { item: Item }) {
 function SelectMark({ item, index, selected }: { item: Item; index: number; selected: boolean }) {
   return (
     <button
+      tabIndex={-1}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       onClick={(e) => {
@@ -344,6 +347,7 @@ function SimilarOverlay({ item, mark }: { item: Item; mark: SimilarMark }) {
       </span>
       {!mark.keep && (
         <button
+          tabIndex={-1}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => useStore.getState().pickKeeper(item.id)}
           className="absolute top-1.5 right-1.5 hidden rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-black shadow group-hover:block hover:bg-white/90"
@@ -501,6 +505,7 @@ const ListRow = memo(function ListRow({
         )}
         {similar && !similar.keep && (
           <button
+            tabIndex={-1}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => useStore.getState().pickKeeper(item.id)}
             className="ml-2 rounded px-1.5 py-0.5 text-[10px] ghost"
@@ -665,6 +670,27 @@ export function showItemMenu(e: React.MouseEvent | { clientX: number; clientY: n
   }
 }
 
+/** 一覧の項目の要素の id（`aria-activedescendant` が指す）。タグで分けると同じ項目が 2 度出るので、位置で付ける。 */
+const optionId = (index: number) => `item-${index}`;
+
+/** 読み上げの名前：名前、種類と形式、印（サムネイルの上の印と同じもの）。 */
+function optionLabel(item: Item, similar: SimilarMark | undefined, flags: boolean): string {
+  const n = item.childIds?.length ?? 0;
+  return [
+    item.name,
+    `${kindLabel(item.kind)} ${item.ext.toUpperCase()}`,
+    item.rating > 0 && `評価 ${item.rating}`,
+    flags && item.favorite && "お気に入り",
+    flags && item.pinnedAt !== null && "ピン留め",
+    flags && item.inTray && "シェルフ",
+    item.childMember ? "子" : n > 0 && `子 ${n} 件`,
+    similar && (similar.keep ? "残す" : "ゴミ箱へ"),
+    similar && (similar.best ? "最高画質" : `一致 ${similar.match}%`),
+  ]
+    .filter(Boolean)
+    .join("、");
+}
+
 type Rect = { x1: number; y1: number; x2: number; y2: number };
 
 export function Grid() {
@@ -673,6 +699,8 @@ export function Grid() {
   const selected = useStore((s) => s.selected);
   // Marked only where it tells something: beside other selected items, or unselected.
   const focus = useStore((s) => (s.focus && (s.selected.size > 1 || !s.selected.has(s.focus)) ? s.focus : null));
+  // The keyboard position, for the list's `aria-activedescendant`.
+  const at = useStore((s) => (s.focus ? focusIndex(s) : -1));
   const thumbSize = useStore((s) => s.thumbSize);
   const kind = useStore((s) => s.layout);
   const groupBy = useStore((s) => s.groupBy);
@@ -726,10 +754,11 @@ export function Grid() {
         : { boxes: [], headers: [], height: 0, label: 0, fit: "cover" },
     [kind, items, inner, thumbSize, info, sections],
   );
-  const visible = useMemo(
-    () => visibleRange(placement, viewport.top - OVERSCAN, viewport.top + viewport.height + OVERSCAN),
-    [placement, viewport],
-  );
+  const visible = useMemo(() => {
+    const range = visibleRange(placement, viewport.top - OVERSCAN, viewport.top + viewport.height + OVERSCAN);
+    // The keyboard position is always there, scrolled away or not: `aria-activedescendant` must point at something.
+    return at >= 0 && at < placement.boxes.length && !range.includes(at) ? [...range, at].sort((a, b) => a - b) : range;
+  }, [placement, viewport, at]);
 
   const layout = useRef({ placement, items });
   layout.current = { placement, items };
@@ -947,7 +976,7 @@ export function Grid() {
       )}
     <div
       ref={scrollRef}
-      className="@container relative min-h-0 flex-1 overflow-y-auto"
+      className="@container relative min-h-0 flex-1 overflow-y-auto outline-accent/70 in-data-[focus=key]:has-[[data-list]:focus]:outline-2 in-data-[focus=key]:has-[[data-list]:focus]:-outline-offset-2"
       onScroll={onScroll}
       onPointerDown={onBackgroundPointerDown}
     >
@@ -966,6 +995,77 @@ export function Grid() {
               }}
             />
           )}
+          {/* The items only (the headings are beside it, over it): one stop for Tab; the keys are
+              handled on the window (onKey), so they work with the focus nowhere too. */}
+          <div
+            role="listbox"
+            aria-label={viewKind === "similar" ? "重複の候補" : "一覧"}
+            aria-multiselectable
+            aria-activedescendant={at >= 0 ? optionId(at) : undefined}
+            tabIndex={0}
+            data-list
+            className="absolute inset-0 outline-none"
+            // The menu key / ⇧F10: the focused item's menu, at the item.
+            onContextMenu={(e) => {
+              const i = focusIndex(useStore.getState());
+              const r = usingKeyboard() && document.getElementById(optionId(i))?.getBoundingClientRect();
+              if (!r) return;
+              e.preventDefault();
+              e.stopPropagation();
+              showItemMenu({ clientX: r.left + 16, clientY: Math.min(r.bottom, r.top + 48) }, items[i], i);
+            }}
+          >
+            {visible.map((i) => {
+              const item = items[i];
+              const b = placement.boxes[i];
+              const similar: SimilarMark | undefined =
+                item.group === undefined
+                  ? undefined
+                  : {
+                      keep: keepIds.has(item.id),
+                      best: i === 0 || items[i - 1].group !== item.group,
+                      match: item.similarity ?? 100,
+                    };
+              const flags = viewKind !== "similar" && viewKind !== "trash";
+              return (
+                // With tag grouping an image can appear in several sections.
+                <div
+                  key={`${item.id}:${i}`}
+                  id={optionId(i)}
+                  role="option"
+                  aria-label={optionLabel(item, similar, flags)}
+                  aria-selected={selected.has(item.id)}
+                  aria-setsize={items.length}
+                  aria-posinset={i + 1}
+                  className="absolute"
+                  style={{ left: b.x, top: b.y }}
+                >
+                  <Comp
+                    item={item}
+                    index={i}
+                    selected={selected.has(item.id)}
+                    focused={item.id === focus}
+                    dimmed={dragging.has(item.id)}
+                    width={b.w}
+                    height={b.h}
+                    label={placement.label}
+                    fit={placement.fit}
+                    info={info}
+                    reorderable={reorderable}
+                    insert={
+                      dropTarget?.startsWith(`item:${item.id}:`)
+                        ? dropTarget.endsWith("before")
+                          ? "before"
+                          : "after"
+                        : null
+                    }
+                    similar={similar}
+                    flags={flags}
+                  />
+                </div>
+              );
+            })}
+          </div>
           {placement.headers.map((h, n) => (
             <div key={`h${h.start}`} className="absolute left-0" style={{ top: h.y, width }}>
               {viewKind === "similar" ? (
@@ -975,45 +1075,6 @@ export function Grid() {
               )}
             </div>
           ))}
-          {visible.map((i) => {
-            const item = items[i];
-            const b = placement.boxes[i];
-            return (
-              // With tag grouping an image can appear in several sections.
-              <div key={`${item.id}:${i}`} className="absolute" style={{ left: b.x, top: b.y }}>
-                <Comp
-                  item={item}
-                  index={i}
-                  selected={selected.has(item.id)}
-                  focused={item.id === focus}
-                  dimmed={dragging.has(item.id)}
-                  width={b.w}
-                  height={b.h}
-                  label={placement.label}
-                  fit={placement.fit}
-                  info={info}
-                  reorderable={reorderable}
-                  insert={
-                    dropTarget?.startsWith(`item:${item.id}:`)
-                      ? dropTarget.endsWith("before")
-                        ? "before"
-                        : "after"
-                      : null
-                  }
-                  similar={
-                    item.group === undefined
-                      ? undefined
-                      : {
-                          keep: keepIds.has(item.id),
-                          best: i === 0 || items[i - 1].group !== item.group,
-                          match: item.similarity ?? 100,
-                        }
-                  }
-                  flags={viewKind !== "similar" && viewKind !== "trash"}
-                />
-              </div>
-            );
-          })}
         </div>
       )}
     </div>
@@ -1044,6 +1105,14 @@ function TocMenu({
   const isSimilar = useStore((s) => s.view.kind === "similar");
   const menu = useRef<HTMLDivElement>(null);
 
+  // 開いたらいまの区切りへフォーカスを移し、閉じたら戻す。
+  useEffect(() => {
+    if (!open) return;
+    const back = rememberFocus();
+    menu.current?.querySelector<HTMLElement>("[data-now]")?.focus();
+    return back;
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
@@ -1068,6 +1137,15 @@ function TocMenu({
       ref={menu}
       data-modal
       role="menu"
+      aria-label={`${label}へ移動`}
+      onKeyDown={(e) => {
+        const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+        const to = arrowTarget(rows, document.activeElement, e.key);
+        if (e.key === "Tab") setOpen(false);
+        else if (!to) return;
+        e.preventDefault();
+        to?.focus();
+      }}
       className="absolute z-30 max-h-80 w-60 overflow-y-auto rounded-lg border border-line bg-raised p-1 text-xs shadow-xl"
       style={{ left: at?.x ?? PAD, top: at?.y ?? 36 }}
     >
@@ -1078,8 +1156,10 @@ function TocMenu({
           <button
             key={`${s.start}:${n}`}
             role="menuitem"
+            tabIndex={-1}
+            data-now={n === current || undefined}
             onClick={() => onJump(n)}
-            className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-ink/10 ${n === current ? "bg-ink/10 font-semibold" : ""}`}
+            className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left outline-none hover:bg-ink/10 in-data-[focus=key]:focus:bg-accent-fill in-data-[focus=key]:focus:text-white ${n === current ? "bg-ink/10 font-semibold" : ""}`}
           >
             {hex && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: hex }} />}
             {s.rating ? <Stars n={s.rating} size={12} /> : <span className="truncate">{s.title}</span>}
@@ -1122,6 +1202,8 @@ function SectionHeader({
       <button
         title={`ほかのグループへ移動（${keyText("view.toc")}）`}
         aria-haspopup="menu"
+        // One per section, hundreds in a long list: by the keyboard it is ⌘⌥J.
+        tabIndex={-1}
         onClick={(e) => {
           e.stopPropagation();
           onToc(e.currentTarget.getBoundingClientRect());

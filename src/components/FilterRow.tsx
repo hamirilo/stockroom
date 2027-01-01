@@ -86,11 +86,19 @@ export function Pill({
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // Tab で外へ出たら閉じる。Esc で閉じたら、中にあったフォーカスをボタンへ戻す。
+    const left = (e: FocusEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      if (menu.current?.contains(document.activeElement)) ref.current?.querySelector("button")?.focus();
+    };
     window.addEventListener("pointerdown", away);
+    window.addEventListener("focusin", left);
     window.addEventListener("keydown", esc);
     return () => {
       window.removeEventListener("pointerdown", away);
+      window.removeEventListener("focusin", left);
       window.removeEventListener("keydown", esc);
     };
   }, [open]);

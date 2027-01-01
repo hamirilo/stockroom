@@ -125,7 +125,7 @@ export function Toolbar() {
           {/* 隠すボタンはサイドバーの上端にある（Sidebar.tsx）。閉じているあいだだけ、開くボタンをここに出す。 */}
           {!sidebarOpen && (
             <button
-              title={`サイドバーを表示（Tab / ${comboText("Mod+Alt+1")}）`}
+              title={`サイドバーを表示（${keyText("view.sidebar")}）`}
               aria-label="サイドバーを表示"
               onClick={toggleSidebar}
               className="-ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-accent hover:bg-ink/5"

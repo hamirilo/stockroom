@@ -24,6 +24,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import {
   confirmDeleteFolder,
@@ -64,6 +65,7 @@ import { SHORTCUT_HELP_KEY, useShortcutHelp } from "./ShortcutHelp";
 import { colorHex } from "../lib/colors";
 import { keyText } from "../lib/commands";
 import { comboText } from "../lib/shortcuts";
+import { arrowTarget, onKeyboardControl, rememberFocus } from "../lib/focus";
 import { composing } from "../lib/ime";
 import { dragRegion } from "../lib/titleBar";
 
@@ -125,35 +127,122 @@ function useDropState(dropId: string | undefined) {
   return { over, flash };
 }
 
+/**
+ * キーボードでいる行（`rowId`）。木（すべて〜ゴミ箱・フォルダ・スマートフォルダ・タグ）ごとに、Tab で止まるのは
+ * 1 行だけ：いまいる行、無ければ開いている場所、それも無ければ先頭。
+ */
+const useRowFocus = create<{ id: string | null }>(() => ({ id: null }));
+function useStop(ids: string[], current: string | undefined): string | undefined {
+  const at = useRowFocus((s) => s.id);
+  return ids.find((id) => id === at) ?? ids.find((id) => id === current) ?? ids[0];
+}
+const rowId = (v: View) => ("id" in v ? `${v.kind}:${v.id}` : v.kind);
+
+/** 木 1 つ分。↑↓ は木をまたいで動く（`onTreeKey`）。 */
+function Tree({ label, multi, children }: { label: string; multi?: boolean; children: React.ReactNode }) {
+  return (
+    <div role="tree" aria-label={label} aria-multiselectable={multi}>
+      {children}
+    </div>
+  );
+}
+
+/** ↑↓・Home・End：見えている行のあいだを動く。マウスで行を押した直後は、今までどおり一覧のキー。 */
+function onTreeKey(e: React.KeyboardEvent<HTMLElement>) {
+  const now = e.target as HTMLElement;
+  if (now.getAttribute("role") !== "treeitem" || !onKeyboardControl(now)) return;
+  const to = arrowTarget([...e.currentTarget.querySelectorAll<HTMLElement>('[role="treeitem"]')], now, e.key);
+  if (!to) return;
+  e.preventDefault();
+  e.stopPropagation();
+  to.focus();
+}
+
+/**
+ * サイドバーの 1 行。ポインタ（クリック・ドラッグ・右クリック）は行が受け、キーボードでは木の項目になる：
+ * Enter / Space で開く、→ / ← で開く・閉じる（子へ・親へ）、F2 で名前の変更、Tab で「…」。
+ */
 function Row({
+  id,
+  name,
+  stop,
+  current,
   active,
+  expanded,
   dropId,
   depth = 0,
   icon,
   label,
   count,
   children,
+  onOpen,
+  onToggle,
+  onRename,
   onContextMenu,
   ...rest
 }: {
-  active?: boolean;
+  id: string;
+  /** 読み上げの名前。 */
+  name: string;
+  /** Tab で止まる行。 */
+  stop: boolean;
+  /** 開いている場所。 */
+  current: boolean;
+  /** 選んだ見た目（まとめて動かすフォルダを選んでいるあいだは、`current` と違う）。 */
+  active: boolean;
+  /** 子のあるフォルダだけ：開いているか。 */
+  expanded?: boolean;
   dropId?: string;
   depth?: number;
   icon: React.ReactNode;
   label: React.ReactNode;
   count?: number;
+  onOpen: () => void;
+  onToggle?: () => void;
+  onRename?: () => void;
 } & React.HTMLAttributes<HTMLDivElement>) {
   const { over, flash } = useDropState(dropId);
   // Folder reordering: a line above / below the row.
   const insert = useStore((s) =>
     dropId && s.drag && s.dropTarget?.startsWith(`pos:${dropId}:`) ? s.dropTarget.slice(-6) : null,
   );
+  const onKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.target !== e.currentTarget || !onKeyboardControl(e.target) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const rows = () => [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+    const at = e.currentTarget;
+    if (e.key === "Enter" || e.key === " ") onOpen();
+    else if (e.key === "F2" && onRename) onRename();
+    else if (e.key === "ArrowRight" && expanded === false) onToggle?.();
+    else if (e.key === "ArrowRight" && expanded) rows()[rows().indexOf(at) + 1]?.focus();
+    else if (e.key === "ArrowLeft" && expanded) onToggle?.();
+    else if (e.key === "ArrowLeft" && depth > 0)
+      rows()
+        .slice(0, rows().indexOf(at))
+        .reverse()
+        .find((r) => Number(r.ariaLevel) === depth)
+        ?.focus();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   return (
     <div
       {...rest}
+      role="treeitem"
+      aria-label={count === undefined ? name : `${name}、${count} 件`}
+      aria-level={depth + 1}
+      aria-selected={active}
+      aria-current={current ? "page" : undefined}
+      aria-expanded={expanded}
+      tabIndex={stop ? 0 : -1}
+      onFocus={() => useRowFocus.setState({ id })}
+      onKeyDown={onKey}
+      // ドラッグできる行（フォルダ）は離したときに開く（startPointerDrag）。読み上げソフトの「押す」は click だけが来る。
+      onClick={(e) => (!rest.onPointerDown || e.detail === 0) && onOpen()}
+      onDoubleClick={onRename}
       onContextMenu={onContextMenu}
       data-drop={dropId}
-      className={`group relative flex h-7 cursor-default items-center gap-1.5 rounded-md pr-2 transition-[background-color,transform,box-shadow] duration-150 ${
+      className={`group relative flex h-7 cursor-default outline-none in-data-[focus=key]:focus:ring-2 in-data-[focus=key]:focus:ring-accent in-data-[focus=key]:focus:ring-inset items-center gap-1.5 rounded-md pr-2 transition-[background-color,transform,box-shadow] duration-150 ${
         over
           ? "scale-[1.03] bg-accent-fill text-white shadow-lg shadow-accent/30"
           : active
@@ -183,7 +272,7 @@ function Row({
         <span
           key={`count-${flash ?? ""}`}
           className={`text-xs tabular-nums ${over ? "text-white" : active ? "text-fg" : "text-dim"} ${flash !== null ? "animate-pop" : ""} ${
-            onContextMenu ? "group-hover:hidden" : ""
+            onContextMenu ? "group-hover:hidden in-data-[focus=key]:group-focus-within:hidden" : ""
           }`}
         >
           {count}
@@ -193,8 +282,9 @@ function Row({
       {onContextMenu && (
         <button
           title="メニュー"
-          aria-label="メニュー"
-          className="-mr-1 hidden h-5 w-5 shrink-0 items-center justify-center rounded text-dim group-hover:flex hover:bg-ink/10 hover:text-fg"
+          aria-label={`「${name}」のメニュー`}
+          aria-haspopup="menu"
+          className="-mr-1 hidden h-5 w-5 shrink-0 items-center justify-center rounded text-dim group-hover:flex in-data-[focus=key]:group-focus-within:flex hover:bg-ink/10 hover:text-fg"
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
@@ -211,7 +301,9 @@ function Row({
 function InlineEdit({ value, onDone }: { value: string; onDone: (v: string | null) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
+  const back = useRef<(() => void) | null>(null);
   useEffect(() => {
+    back.current ??= rememberFocus();
     ref.current?.focus();
     ref.current?.select();
   }, []);
@@ -224,13 +316,17 @@ function InlineEdit({ value, onDone }: { value: string; onDone: (v: string | nul
     <input
       ref={ref}
       defaultValue={value}
+      aria-label="名前"
       className="w-full rounded border border-accent bg-bg px-1 outline-none"
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (composing(e)) return;
-        if (e.key === "Enter") finish(e.currentTarget.value);
-        if (e.key === "Escape") finish(null);
+        if (e.key !== "Enter" && e.key !== "Escape") return;
+        const v = e.key === "Enter" ? e.currentTarget.value : null;
+        // 先に済ませる：フォーカスを戻すと onBlur も来る。
+        finish(v);
+        back.current?.();
       }}
       onBlur={(e) => finish(e.currentTarget.value)}
     />
@@ -347,13 +443,26 @@ function FolderTree() {
       return n;
     });
 
+  const stop = useStop(
+    shown().map((id) => `folder:${id}`),
+    openFolder ? `folder:${openFolder}` : undefined,
+  );
+
   const render = (parent: string | null, depth: number): React.ReactNode =>
     (children.get(parent) ?? []).map((f) => {
       const kids = children.has(f.id);
       const open = !collapsed.has(f.id);
       return (
-        <div key={f.id}>
+        <div key={f.id} role="presentation">
           <Row
+            id={`folder:${f.id}`}
+            name={f.shared ? `${f.name}（共有中）` : f.name}
+            stop={stop === `folder:${f.id}`}
+            current={openFolder === f.id}
+            expanded={kids ? open : undefined}
+            onOpen={() => setView({ kind: "folder", id: f.id })}
+            onToggle={() => toggle(f.id)}
+            onRename={() => setEditing(f.id)}
             depth={depth}
             dropId={`folder:${f.id}`}
             active={picked.size ? picked.has(f.id) : sameView(view, { kind: "folder", id: f.id })}
@@ -393,7 +502,6 @@ function FolderTree() {
                 },
               );
             }}
-            onDoubleClick={() => setEditing(f.id)}
             onContextMenu={(e) =>
               showMenu(e, [
                 { label: "新しいサブフォルダ", onClick: () => create(f.id) },
@@ -431,6 +539,7 @@ function FolderTree() {
             }
           >
             <span
+              aria-hidden
               className={`-ml-1 w-3.5 shrink-0 text-dim ${kids ? "" : "invisible"}`}
               onPointerDown={(e) => {
                 e.stopPropagation();
@@ -475,7 +584,9 @@ function FolderTree() {
       {folders.length === 0 ? (
         <p className="px-2 py-1 text-xs text-dim">＋ でフォルダを作成</p>
       ) : (
-        render(null, 0)
+        <Tree label="フォルダ" multi>
+          {render(null, 0)}
+        </Tree>
       )}
     </Section>
   );
@@ -528,6 +639,7 @@ function SmartFolderList() {
   const hasConditions = useStore((s) => activeConditions(s) > 0);
   const noun = useStore(listNoun);
   const showMenu = useMenu((s) => s.show);
+  const stop = useStop(smartFolders.map((f) => `smart:${f.id}`), rowId(view));
 
   return (
     <Section
@@ -549,41 +661,47 @@ function SmartFolderList() {
           絞り込みの「条件を保存」で、当てはまる{noun}が自動で集まります
         </p>
       )}
-      {smartFolders.map((sf) => (
-        <Row
-          key={sf.id}
-          active={sameView(view, { kind: "smart", id: sf.id })}
-          icon={<FolderSearch size={15} style={{ color: colorHex(sf.color) }} />}
-          label={
-            editing === sf.id ? (
-              <InlineEdit
-                value={sf.name}
-                onDone={(v) => {
-                  setEditing(null);
-                  if (v && v.trim() && v !== sf.name) renameSmartFolder(sf.id, v);
-                }}
-              />
-            ) : (
-              sf.name
-            )
-          }
-          count={scoped(sf.count, sf.byKind)}
-          onClick={() => setView({ kind: "smart", id: sf.id })}
-          onDoubleClick={() => setEditing(sf.id)}
-          onContextMenu={(e) =>
-            showMenu(e, [
-              { label: "条件を編集", onClick: () => startEditSmart(sf) },
-              { label: "名前を変更", hint: "F2", onClick: () => setEditing(sf.id) },
-              { separator: true },
-              ...contentsMenu({ kind: "smart", id: sf.id }),
-              { separator: true },
-              { colors: { current: sf.color, onPick: (c) => run(() => api.setSmartFolderColor(sf.id, c)) } },
-              { separator: true },
-              { label: "削除", danger: true, onClick: () => confirmDeleteSmartFolder(sf.id, sf.name) },
-            ])
-          }
-        />
-      ))}
+      <Tree label="スマートフォルダ">
+        {smartFolders.map((sf) => (
+          <Row
+            key={sf.id}
+            id={`smart:${sf.id}`}
+            name={sf.name}
+            stop={stop === `smart:${sf.id}`}
+            current={sameView(view, { kind: "smart", id: sf.id })}
+            active={sameView(view, { kind: "smart", id: sf.id })}
+            icon={<FolderSearch size={15} style={{ color: colorHex(sf.color) }} />}
+            label={
+              editing === sf.id ? (
+                <InlineEdit
+                  value={sf.name}
+                  onDone={(v) => {
+                    setEditing(null);
+                    if (v && v.trim() && v !== sf.name) renameSmartFolder(sf.id, v);
+                  }}
+                />
+              ) : (
+                sf.name
+              )
+            }
+            count={scoped(sf.count, sf.byKind)}
+            onOpen={() => setView({ kind: "smart", id: sf.id })}
+            onRename={() => setEditing(sf.id)}
+            onContextMenu={(e) =>
+              showMenu(e, [
+                { label: "条件を編集", onClick: () => startEditSmart(sf) },
+                { label: "名前を変更", hint: "F2", onClick: () => setEditing(sf.id) },
+                { separator: true },
+                ...contentsMenu({ kind: "smart", id: sf.id }),
+                { separator: true },
+                { colors: { current: sf.color, onPick: (c) => run(() => api.setSmartFolderColor(sf.id, c)) } },
+                { separator: true },
+                { label: "削除", danger: true, onClick: () => confirmDeleteSmartFolder(sf.id, sf.name) },
+              ])
+            }
+          />
+        ))}
+      </Tree>
     </Section>
   );
 }
@@ -638,7 +756,7 @@ function SidebarHide({ className }: { className: string }) {
   const toggle = useStore((s) => s.toggleSidebar);
   return (
     <button
-      title={`サイドバーを隠す（Tab / ${comboText("Mod+Alt+1")}）`}
+      title={`サイドバーを隠す（${keyText("view.sidebar")}）`}
       aria-label="サイドバーを隠す"
       onClick={toggle}
       className={`${className} h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim hover:bg-ink/5 hover:text-fg`}
@@ -717,44 +835,51 @@ function TagList() {
   const run = useStore((s) => s.run);
   const showMenu = useMenu((s) => s.show);
   const [editing, setEditing] = useState<number | null>(null);
+  const stop = useStop(tags.map((t) => `tag:${t.id}`), rowId(view));
 
   return (
     <Section title="タグ" hideId="section:tags">
       {tags.length === 0 && <p className="px-2 py-1 text-xs text-dim">タグはまだありません</p>}
-      {tags.map((t) => (
-        <Row
-          key={t.id}
-          active={view.kind === "tag" && view.id === t.id}
-          icon={<TagIcon size={14} style={{ color: colorHex(t.color) }} fill={colorHex(t.color) ?? "none"} fillOpacity={0.3} />}
-          label={
-            editing === t.id ? (
-              <InlineEdit
-                value={t.name}
-                onDone={(v) => {
-                  setEditing(null);
-                  if (v && v.trim() && v !== t.name) run(() => api.renameTag(t.id, v));
-                }}
-              />
-            ) : (
-              t.name
-            )
-          }
-          count={scoped(t.count, t.byKind)}
-          onClick={() => setView({ kind: "tag", id: t.id })}
-          onDoubleClick={() => setEditing(t.id)}
-          onContextMenu={(e) =>
-            showMenu(e, [
-              { label: "名前を変更", onClick: () => setEditing(t.id) },
-              { separator: true },
-              ...contentsMenu({ kind: "tag", id: t.id }, "このタグの項目"),
-              { separator: true },
-              { colors: { current: t.color, onPick: (c) => run(() => api.setTagColor(t.id, c)) } },
-              { separator: true },
-              { label: "削除", danger: true, onClick: () => confirmDeleteTag(t.id, t.name) },
-            ])
-          }
-        />
-      ))}
+      <Tree label="タグ">
+        {tags.map((t) => (
+          <Row
+            key={t.id}
+            id={`tag:${t.id}`}
+            name={t.name}
+            stop={stop === `tag:${t.id}`}
+            current={view.kind === "tag" && view.id === t.id}
+            active={view.kind === "tag" && view.id === t.id}
+            icon={<TagIcon size={14} style={{ color: colorHex(t.color) }} fill={colorHex(t.color) ?? "none"} fillOpacity={0.3} />}
+            label={
+              editing === t.id ? (
+                <InlineEdit
+                  value={t.name}
+                  onDone={(v) => {
+                    setEditing(null);
+                    if (v && v.trim() && v !== t.name) run(() => api.renameTag(t.id, v));
+                  }}
+                />
+              ) : (
+                t.name
+              )
+            }
+            count={scoped(t.count, t.byKind)}
+            onOpen={() => setView({ kind: "tag", id: t.id })}
+            onRename={() => setEditing(t.id)}
+            onContextMenu={(e) =>
+              showMenu(e, [
+                { label: "名前を変更", onClick: () => setEditing(t.id) },
+                { separator: true },
+                ...contentsMenu({ kind: "tag", id: t.id }, "このタグの項目"),
+                { separator: true },
+                { colors: { current: t.color, onPick: (c) => run(() => api.setTagColor(t.id, c)) } },
+                { separator: true },
+                { label: "削除", danger: true, onClick: () => confirmDeleteTag(t.id, t.name) },
+              ])
+            }
+          />
+        ))}
+      </Tree>
     </Section>
   );
 }
@@ -794,6 +919,10 @@ export function Sidebar() {
   ];
 
   const shown = (list: Entry[]) => list.filter((e) => !hidden.includes(e.view.kind));
+  const stop = useStop(
+    [...looks, ...marks, ...tidying].filter((e) => !hidden.includes(e.view.kind)).map((e) => e.view.kind),
+    rowId(view),
+  );
 
   // "すべて" and "ゴミ箱" always stay (see SIDEBAR_ENTRIES).
   const hideable = (v: View) => v.kind !== "all" && v.kind !== "trash";
@@ -805,13 +934,17 @@ export function Sidebar() {
   const row = (s: Entry) => (
     <Row
       key={s.view.kind}
+      id={s.view.kind}
+      name={s.label}
+      stop={stop === s.view.kind}
+      current={sameView(view, s.view)}
       active={sameView(view, s.view)}
       icon={s.icon}
       label={s.label}
       count={s.count}
       dropId={s.dropId}
       title={s.title}
-      onClick={() => setView(s.view)}
+      onOpen={() => setView(s.view)}
       onContextMenu={
         // "すべて" has nothing to offer (no "…" either).
         hideable(s.view) || menuOf(s.view).length
@@ -846,11 +979,15 @@ export function Sidebar() {
         </div>
         <SidebarHide className="sidebar-hide-row mr-2 mb-2" />
       </div>
-      <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-        {shown(looks).map(row)}
-        {shown(marks).length > 0 && <div className="h-2" />}
-        {shown(marks).map(row)}
-        <div className="mt-2">{shown(tidying).map(row)}</div>
+      <nav aria-label="場所" className="min-h-0 flex-1 overflow-y-auto px-2 pb-4" onKeyDown={onTreeKey}>
+        <Tree label="見るもの">
+          {shown(looks).map(row)}
+          {shown(marks).length > 0 && <div className="h-2" />}
+          {shown(marks).map(row)}
+          <div className="mt-2" role="presentation">
+            {shown(tidying).map(row)}
+          </div>
+        </Tree>
         <FolderTree />
         <SmartFolderList />
         <TagList />

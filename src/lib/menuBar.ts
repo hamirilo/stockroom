@@ -99,7 +99,7 @@ async function live(
   opts: { id?: string; keys?: string[]; enabled?: (s: S) => boolean; checked?: (s: S) => boolean } = {},
 ): Promise<MenuItem | CheckMenuItem> {
   const s = st();
-  // The first ⌘ combo becomes the accelerator (サイドバー: ⌘⌥1, not Tab);
+  // The first ⌘ combo becomes the accelerator (名前を変更: ⌘R, not F2);
   // with none, the first key is only shown.
   const combo = opts.keys?.find((k) => !pageOnly(k));
   // macOS: a key the page handles (F, Space, ⇧D, ⌥1…) is still the item's

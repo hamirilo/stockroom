@@ -223,6 +223,8 @@ export default function App() {
           <div
             className={`relative flex shrink-0 overflow-hidden ${resizing ? "" : "transition-[width] duration-200 ease-out"}`}
             style={{ width: sidebarOpen ? sidebarWidth : 0 }}
+            // 閉じているあいだ、見えない中身へ Tab で入らないように。
+            inert={!sidebarOpen}
           >
             <Sidebar />
             {sidebarOpen && <ResizeHandle panel="sidebar" onResizing={setResizing} />}
@@ -244,6 +246,7 @@ export default function App() {
           <div
             className={`relative flex shrink-0 overflow-hidden ${resizing ? "" : "transition-[width] duration-200 ease-out"}`}
             style={{ width: inspectorOpen ? inspectorWidth : 0 }}
+            inert={!inspectorOpen}
           >
             <DetailsPanel peek={peek && inspectorOpen} />
             {inspectorOpen && <ResizeHandle panel="inspector" onResizing={setResizing} />}
