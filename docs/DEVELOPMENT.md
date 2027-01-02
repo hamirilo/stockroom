@@ -99,7 +99,8 @@ TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/image-library.key)" bun run tauri buil
 | `APPLE_API_KEY_P8` | 同じ API キーの `.p8` ファイルの中身 |
 
 - 5 つとも無ければ（フォークなど）、`tauri.conf.json` のとおりアドホック署名で作り、警告を残す。一部だけ無いときは失敗させる（Tauri は公証の認証情報が無くても警告だけで先へ進むため）
-- ビルドのあと、`.dmg` と更新ファイルの中のアプリが Gatekeeper を通るかを CI が確かめる。下書きリリースはその前にできるので、**ビルドが失敗していたら Publish しない**
+- Tauri が公証するのはアプリだけなので、`.dmg` は CI で別に公証し、下書きリリースのものを差し替える
+- ビルドのあと、`.dmg` と、`.dmg`・更新ファイルの中のアプリが Gatekeeper を通るかを CI が確かめる。下書きリリースはその前にできるので、**ビルドが失敗していたら Publish しない**
 - 証明書の作成は Apple Developer のアカウント所有者だけができる。API キーの権限は「Developer」でよい
 - `.p12` と `.p8` はバックアップを取り、リポジトリに置かない（`.p8` は一度しかダウンロードできない）
 - `tauri.conf.json` の `signingIdentity: "-"` は手元のビルド用に残す。CI では環境変数が優先される
