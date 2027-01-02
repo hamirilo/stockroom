@@ -77,5 +77,7 @@ bun run test           # Rust のユニットテスト + 型チェック
 | [OPEN_EXTERNAL.md](docs/OPEN_EXTERNAL.md) | 外部アプリで開く：見るときは原本を読み取り専用で、編集するときはコピーを書き出して渡す |
 | [EXIF.md](docs/EXIF.md) | 撮影日・カメラ情報（EXIF）と元ファイルの作成日・更新日、撮影日での並べ替え |
 | [EXPORT.md](docs/EXPORT.md) | ライブラリ全体の書き出し（すべてのファイルをフォルダ構成どおりに） |
+| [CONVERT.md](docs/CONVERT.md) | 書き出すときの変換（形式・大きさ・ファイル名）。設計 |
+| [RENAME.md](docs/RENAME.md) | 名前の一括変更。設計 |
 | [WATCH.md](docs/WATCH.md) | 受け取りフォルダ：決めたフォルダを見張って取り込む |
 | [ROADMAP.md](docs/ROADMAP.md) | 今後の予定 |
