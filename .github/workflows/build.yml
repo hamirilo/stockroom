@@ -78,6 +78,44 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # tauri-action sees bun.lock and runs the Tauri CLI through Bun.
       - run: bun install --frozen-lockfile
+      # Developer ID signing and notarization, for releases and manual runs only:
+      # notarizing every push to main would just slow it down. Exported through
+      # GITHUB_ENV instead of the `env:` of the build step, because Tauri takes
+      # an empty variable as set. Without the secrets (forks) the app stays
+      # ad-hoc signed as in tauri.conf.json; with only some of them the build
+      # stops, because Tauri would only warn and skip the notarization.
+      - name: Prepare Apple signing
+        if: matrix.platform == 'macos-latest' && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch')
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          API_KEY: ${{ secrets.APPLE_API_KEY }}
+          API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          missing=()
+          for name in CERTIFICATE CERTIFICATE_PASSWORD API_ISSUER API_KEY API_KEY_P8; do
+            [ -n "${!name}" ] || missing+=("APPLE_$name")
+          done
+          if [ ${#missing[@]} -eq 5 ]; then
+            echo "::warning::No Apple secrets: the macOS app is ad-hoc signed and not notarized."
+            exit 0
+          fi
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing Apple secrets: ${missing[*]}"
+            exit 1
+          fi
+          key_path="$RUNNER_TEMP/AuthKey.p8"
+          (umask 077 && printf '%s\n' "$API_KEY_P8" > "$key_path")
+          {
+            # Overrides "-" in tauri.conf.json; matched against the certificate name.
+            echo "APPLE_SIGNING_IDENTITY=Developer ID Application"
+            echo "APPLE_CERTIFICATE=$(printf '%s' "$CERTIFICATE" | tr -d '[:space:]')"
+            echo "APPLE_CERTIFICATE_PASSWORD=$CERTIFICATE_PASSWORD"
+            echo "APPLE_API_ISSUER=$API_ISSUER"
+            echo "APPLE_API_KEY=$API_KEY"
+            echo "APPLE_API_KEY_PATH=$key_path"
+          } >> "$GITHUB_ENV"
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -100,6 +138,21 @@ jobs:
           # publishing (docs/DEVELOPMENT.md, "リリースノート").
           releaseBody: "インストーラ：macOS（Apple Silicon）は .dmg、Windows は -setup.exe"
           releaseDraft: true
+      # What users get: the app in the .dmg and the one in the updater archive.
+      # The draft release already exists here; a failure means: do not publish it.
+      - name: Verify Apple signing
+        if: matrix.platform == 'macos-latest' && env.APPLE_SIGNING_IDENTITY != ''
+        run: |
+          bundle=src-tauri/target/aarch64-apple-darwin/release/bundle
+          mkdir "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/updater"
+          hdiutil attach "$bundle"/dmg/*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg"
+          tar -xzf "$bundle"/macos/*.app.tar.gz -C "$RUNNER_TEMP/updater"
+          for app in "$RUNNER_TEMP"/dmg/*.app "$RUNNER_TEMP"/updater/*.app; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+            xcrun stapler validate "$app"
+            spctl --assess --type execute --verbose=2 "$app"
+          done
+          hdiutil detach "$RUNNER_TEMP/dmg"
       - uses: actions/upload-artifact@v7
         with:
           name: stockroom-${{ matrix.platform }}
